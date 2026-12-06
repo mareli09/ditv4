@@ -1,0 +1,18 @@
+# /etc/systemd/system/4ceso-queue.service — runs NLP, training and prediction jobs.
+#   sudo systemctl daemon-reload && sudo systemctl enable --now 4ceso-queue
+#   status: sudo systemctl status 4ceso-queue      logs: sudo journalctl -u 4ceso-queue -f
+[Unit]
+Description=4CESO queue worker (NLP / ML training / predictions)
+After=network.target mysql.service
+
+[Service]
+User=www-data
+Group=www-data
+WorkingDirectory=/var/www/4ceso
+# --timeout must exceed ML_TIMEOUT (900) + 120; DB_QUEUE_RETRY_AFTER (1200) must exceed --timeout
+ExecStart=/usr/bin/php artisan queue:work --sleep=3 --tries=1 --timeout=1100 --max-time=3600
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

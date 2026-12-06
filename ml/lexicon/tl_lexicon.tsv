@@ -1,0 +1,28 @@
+# Filipino/Taglish additions to VADER (word<TAB>valence -4..+4). Researcher must review and extend with real data.
+maganda	2.0
+magaling	2.2
+masaya	2.0
+salamat	1.5
+tulong	1.5
+malinaw	1.5
+maayos	1.6
+maaliwalas	1.4
+sakto	1.0
+napakalaking	1.0
+pangit	-2.0
+mainit	-1.2
+kulang	-1.5
+magulo	-1.8
+matagal	-1.2
+hindi	-0.6
+walang	-0.8
+nakakapagod	-1.4
+gutom	-1.0
+sayang	-1.3
+# v2: "po"/"opo" are Filipino politeness markers; VADER's English lexicon scores "po" -2.6 (slang), which made respectful comments negative
+po	0.0
+opo	0.0
+mahusay	2.2
+mabait	1.8
+mabunga	1.5
+nakakatuwa	1.8

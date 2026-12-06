@@ -1,0 +1,113 @@
+<?php
+
+return [
+
+    /*
+    |--------------------------------------------------------------------------
+    | 4CESO machine-learning decision support
+    |--------------------------------------------------------------------------
+    |
+    | Python (scikit-learn) runs the NLP and ML steps as command-line scripts.
+    | Laravel calls them through the Process facade (see App\Services\MlService).
+    |
+    */
+
+    'python_bin' => env('ML_PYTHON_BIN', 'ml/.venv/bin/python'),
+
+    'path' => env('ML_PATH', 'ml'),
+
+    'timeout' => (int) env('ML_TIMEOUT', 900),
+
+    'institution_code' => env('ML_INSTITUTION_CODE', 'SCH-A'),
+
+    'allow_synthetic' => filter_var(env('ML_ALLOW_SYNTHETIC', false), FILTER_VALIDATE_BOOLEAN),
+
+    'min_labels_per_class' => (int) env('ML_MIN_LABELS_PER_CLASS', 10),
+
+    'enable_xai' => filter_var(env('ML_ENABLE_XAI', true), FILTER_VALIDATE_BOOLEAN),
+
+    // Landing page aggregates from synthetic records (with the synthetic banner). Keep false in production.
+    'public_demo_stats' => filter_var(env('ML_PUBLIC_DEMO_STATS', false), FILTER_VALIDATE_BOOLEAN),
+
+    'retention_days' => (int) env('ML_RETENTION_DAYS', 30),
+
+    'topics_k' => (int) env('ML_TOPICS_K', 6),
+
+    'seed' => 42,
+
+    'rubric_version' => 'v1',
+
+    'lexicon_version' => 'vader-3.3.2+tl-v2',
+
+    'classes' => ['HIGH', 'MODERATE', 'LOW'],
+
+    'class_names' => [
+        'HIGH' => 'High Effectiveness / High Impact',
+        'MODERATE' => 'Moderate Effectiveness / Needs Improvement',
+        'LOW' => 'Low Effectiveness / Requires Intervention',
+    ],
+
+    'algorithms' => [
+        'random_forest' => 'Random Forest',
+        'svm' => 'Support Vector Machine',
+        'naive_bayes' => 'Naïve Bayes',
+        'knn' => 'K-Nearest Neighbors',
+    ],
+
+    'algorithm_notes' => [
+        'random_forest' => 'An ensemble of decision trees that handles many mixed predictors and non-linear relationships, and is robust to noise.',
+        'svm' => 'A boundary-based classifier that contrasts with tree methods and works in high-dimensional feature spaces.',
+        'naive_bayes' => 'A simple probabilistic baseline that assumes independent features, and is fast and interpretable.',
+        'knn' => 'A similarity-based baseline that classifies by the nearest past activities and is sensitive to scaling and irrelevant features.',
+    ],
+
+    'program_types' => ['Literacy', 'Health', 'Livelihood', 'Environment', 'Digital Literacy', 'Disaster Preparedness', 'Other'],
+
+    'partner_community_types' => ['Barangay', 'Public School', 'NGO / Foundation', 'Parish', 'LGU Office', 'Other'],
+
+    'beneficiary_groups' => ['Youth', 'Women', 'Senior Citizens', 'Out-of-School Youth', 'Parents', 'Teachers', 'Other'],
+
+    'objectives_achieved' => ['Fully', 'Partly', 'Not'],
+
+    'concern_categories' => ['time', 'venue', 'materials', 'facilitators', 'relevance', 'organization', 'food', 'other'],
+
+    'recommendations' => [
+        'time' => 'Review session length and start time',
+        'venue' => 'Check venue capacity and ventilation',
+        'materials' => 'Prepare materials for 110% of target participants',
+        'facilitators' => 'Brief or coach facilitators; use local language',
+        'relevance' => 'Validate topic with the partner community before planning',
+        'organization' => 'Assign registration and assistance staff',
+        'food' => 'Plan meals and refreshments for the full attendance',
+        'other' => 'Review the negative comments with the partner community',
+    ],
+
+    // Rubric v1 (proposed; must be content-validated by experts before real use).
+    'rubric' => [
+        'objectives' => [
+            'label' => 'Objectives achieved',
+            'low' => 'None met',
+            'high' => 'All met, with evidence',
+        ],
+        'outcomes' => [
+            'label' => 'Beneficiary outcomes',
+            'low' => 'No evidence of benefit',
+            'high' => 'Clear documented benefit (skills, outputs, follow-up requests)',
+        ],
+        'implementation' => [
+            'label' => 'Implementation quality',
+            'low' => 'Major deviations from plan',
+            'high' => 'Delivered as planned (schedule, resources, partners)',
+        ],
+        'sustainability' => [
+            'label' => 'Sustainability',
+            'low' => 'No continuation',
+            'high' => 'Partner commits to continue / follow-up scheduled',
+        ],
+    ],
+
+    'disclaimer' => 'Decision support only. Final decisions remain with the CESO Outreach Coordinator and authorized users.',
+
+    'synthetic_banner' => 'Demonstration results — synthetic data, not real outreach records.',
+
+];

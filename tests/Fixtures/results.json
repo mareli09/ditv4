@@ -1,0 +1,797 @@
+{
+  "run_id": "full-test",
+  "seed": 42,
+  "uses_synthetic": true,
+  "allow_mixed": false,
+  "quick": false,
+  "sklearn_version": "1.9.1",
+  "lexicon_version": "vader-3.3.2+tl-v1",
+  "dataset_sha256": "766f8ee12bc84b2be4213834bf8a5a3cc8c47799fe48fba1b0506b6a436f5855",
+  "data": {
+    "n": 520,
+    "n_train": 416,
+    "n_holdout": 104,
+    "n_comments": 6284,
+    "class_distribution": {
+      "HIGH": 242,
+      "MODERATE": 158,
+      "LOW": 120
+    },
+    "rater_kappa": null,
+    "missing": {
+      "activity_code": 0,
+      "program_type": 0,
+      "partner_community_type": 0,
+      "beneficiary_group": 0,
+      "target_participants": 0,
+      "actual_participants": 0,
+      "evaluation_responses": 0,
+      "rating_scale_max": 0,
+      "mean_rating": 0,
+      "mean_satisfaction": 0
+    },
+    "comments_per_activity": {
+      "mean": 12.084615,
+      "median": 10.0,
+      "min": 2,
+      "max": 57
+    },
+    "feature_list": [
+      "is_repeat",
+      "attendance_rate",
+      "log_participants",
+      "response_rate",
+      "rating_scaled",
+      "satisfaction_scaled",
+      "sentiment_mean",
+      "pct_positive",
+      "pct_negative",
+      "n_comments",
+      "topic_0",
+      "topic_1",
+      "topic_2",
+      "topic_3",
+      "topic_4",
+      "topic_5",
+      "program_type",
+      "partner_community_type",
+      "beneficiary_group",
+      "previous_class"
+    ],
+    "k_topics": 6,
+    "institutions": [
+      "SCH-A",
+      "SCH-B",
+      "SCH-C",
+      "SCH-D"
+    ]
+  },
+  "cv_protocol": {
+    "outer": "RepeatedStratifiedKFold(n_splits=5, n_repeats=5)",
+    "inner": "StratifiedKFold(3) GridSearchCV scoring=f1_macro",
+    "n_folds": 25
+  },
+  "models": [
+    {
+      "algorithm": "random_forest",
+      "best_params": {
+        "max_depth": null,
+        "min_samples_leaf": 3,
+        "n_estimators": 200
+      },
+      "cv": {
+        "accuracy": [
+          0.7178,
+          0.0458
+        ],
+        "precision_macro": [
+          0.6998,
+          0.0502
+        ],
+        "recall_macro": [
+          0.6986,
+          0.0493
+        ],
+        "f1_macro": [
+          0.6951,
+          0.0497
+        ],
+        "recall_per_class": {
+          "HIGH": [
+            0.8167,
+            0.0566
+          ],
+          "MODERATE": [
+            0.5816,
+            0.1065
+          ],
+          "LOW": [
+            0.6975,
+            0.0931
+          ]
+        },
+        "fold_f1": [
+          0.7601,
+          0.8049,
+          0.6412,
+          0.6626,
+          0.6858,
+          0.6188,
+          0.6966,
+          0.6646,
+          0.7109,
+          0.7491,
+          0.6758,
+          0.7113,
+          0.7204,
+          0.7031,
+          0.7311,
+          0.7152,
+          0.7343,
+          0.6857,
+          0.7468,
+          0.5619,
+          0.6763,
+          0.6804,
+          0.7204,
+          0.6714,
+          0.649
+        ]
+      },
+      "holdout": {
+        "accuracy": 0.7019,
+        "precision_macro": 0.7083,
+        "recall_macro": 0.7049,
+        "f1_macro": 0.702,
+        "per_class": {
+          "HIGH": {
+            "precision": 0.85,
+            "recall": 0.7083,
+            "f1": 0.7727,
+            "support": 48
+          },
+          "MODERATE": {
+            "precision": 0.525,
+            "recall": 0.6562,
+            "f1": 0.5833,
+            "support": 32
+          },
+          "LOW": {
+            "precision": 0.75,
+            "recall": 0.75,
+            "f1": 0.75,
+            "support": 24
+          }
+        },
+        "confusion_matrix": [
+          [
+            34,
+            13,
+            1
+          ],
+          [
+            6,
+            21,
+            5
+          ],
+          [
+            0,
+            6,
+            18
+          ]
+        ]
+      },
+      "fit_seconds": 5.456,
+      "cv_fit_seconds_mean": 7.878,
+      "predict_ms_per_100": 32.1
+    },
+    {
+      "algorithm": "svm",
+      "best_params": {
+        "C": 0.1,
+        "gamma": "scale"
+      },
+      "cv": {
+        "accuracy": [
+          0.7058,
+          0.0486
+        ],
+        "precision_macro": [
+          0.6848,
+          0.0539
+        ],
+        "recall_macro": [
+          0.6835,
+          0.0527
+        ],
+        "f1_macro": [
+          0.6795,
+          0.054
+        ],
+        "recall_per_class": {
+          "HIGH": [
+            0.8146,
+            0.0514
+          ],
+          "MODERATE": [
+            0.5657,
+            0.1287
+          ],
+          "LOW": [
+            0.6702,
+            0.0995
+          ]
+        },
+        "fold_f1": [
+          0.65,
+          0.7854,
+          0.5947,
+          0.6212,
+          0.7195,
+          0.6138,
+          0.705,
+          0.6688,
+          0.6108,
+          0.7224,
+          0.6954,
+          0.6305,
+          0.7227,
+          0.7457,
+          0.711,
+          0.7509,
+          0.7079,
+          0.6644,
+          0.7123,
+          0.5771,
+          0.6898,
+          0.6958,
+          0.6512,
+          0.7212,
+          0.6198
+        ]
+      },
+      "holdout": {
+        "accuracy": 0.7019,
+        "precision_macro": 0.6968,
+        "recall_macro": 0.7014,
+        "f1_macro": 0.694,
+        "per_class": {
+          "HIGH": {
+            "precision": 0.8974,
+            "recall": 0.7292,
+            "f1": 0.8046,
+            "support": 48
+          },
+          "MODERATE": {
+            "precision": 0.5263,
+            "recall": 0.625,
+            "f1": 0.5714,
+            "support": 32
+          },
+          "LOW": {
+            "precision": 0.6667,
+            "recall": 0.75,
+            "f1": 0.7059,
+            "support": 24
+          }
+        },
+        "confusion_matrix": [
+          [
+            35,
+            12,
+            1
+          ],
+          [
+            4,
+            20,
+            8
+          ],
+          [
+            0,
+            6,
+            18
+          ]
+        ]
+      },
+      "fit_seconds": 0.717,
+      "cv_fit_seconds_mean": 0.569,
+      "predict_ms_per_100": 11.019
+    },
+    {
+      "algorithm": "naive_bayes",
+      "best_params": {
+        "var_smoothing": 0.0
+      },
+      "cv": {
+        "accuracy": [
+          0.6899,
+          0.0534
+        ],
+        "precision_macro": [
+          0.6611,
+          0.0624
+        ],
+        "recall_macro": [
+          0.6641,
+          0.0573
+        ],
+        "f1_macro": [
+          0.6599,
+          0.0605
+        ],
+        "recall_per_class": {
+          "HIGH": [
+            0.8208,
+            0.0537
+          ],
+          "MODERATE": [
+            0.5115,
+            0.1336
+          ],
+          "LOW": [
+            0.6601,
+            0.0814
+          ]
+        },
+        "fold_f1": [
+          0.7239,
+          0.7272,
+          0.5477,
+          0.6474,
+          0.657,
+          0.6282,
+          0.7143,
+          0.6664,
+          0.6706,
+          0.7254,
+          0.6706,
+          0.5882,
+          0.6764,
+          0.6569,
+          0.7229,
+          0.6891,
+          0.7196,
+          0.6174,
+          0.6861,
+          0.5859,
+          0.6042,
+          0.5088,
+          0.6607,
+          0.7595,
+          0.6436
+        ]
+      },
+      "holdout": {
+        "accuracy": 0.6731,
+        "precision_macro": 0.6503,
+        "recall_macro": 0.6528,
+        "f1_macro": 0.6513,
+        "per_class": {
+          "HIGH": {
+            "precision": 0.8261,
+            "recall": 0.7917,
+            "f1": 0.8085,
+            "support": 48
+          },
+          "MODERATE": {
+            "precision": 0.4848,
+            "recall": 0.5,
+            "f1": 0.4923,
+            "support": 32
+          },
+          "LOW": {
+            "precision": 0.64,
+            "recall": 0.6667,
+            "f1": 0.6531,
+            "support": 24
+          }
+        },
+        "confusion_matrix": [
+          [
+            38,
+            9,
+            1
+          ],
+          [
+            8,
+            16,
+            8
+          ],
+          [
+            0,
+            8,
+            16
+          ]
+        ]
+      },
+      "fit_seconds": 0.124,
+      "cv_fit_seconds_mean": 0.136,
+      "predict_ms_per_100": 6.128
+    },
+    {
+      "algorithm": "knn",
+      "best_params": {
+        "n_neighbors": 15,
+        "weights": "uniform"
+      },
+      "cv": {
+        "accuracy": [
+          0.6812,
+          0.0433
+        ],
+        "precision_macro": [
+          0.6504,
+          0.0532
+        ],
+        "recall_macro": [
+          0.6413,
+          0.0454
+        ],
+        "f1_macro": [
+          0.6412,
+          0.0481
+        ],
+        "recall_per_class": {
+          "HIGH": [
+            0.8538,
+            0.0535
+          ],
+          "MODERATE": [
+            0.5,
+            0.113
+          ],
+          "LOW": [
+            0.5702,
+            0.0998
+          ]
+        },
+        "fold_f1": [
+          0.6741,
+          0.6735,
+          0.5357,
+          0.6413,
+          0.6307,
+          0.658,
+          0.6551,
+          0.5573,
+          0.5697,
+          0.6994,
+          0.6438,
+          0.6077,
+          0.6113,
+          0.6325,
+          0.6375,
+          0.6993,
+          0.7282,
+          0.6629,
+          0.6998,
+          0.5851,
+          0.6935,
+          0.6046,
+          0.6067,
+          0.6656,
+          0.656
+        ]
+      },
+      "holdout": {
+        "accuracy": 0.6827,
+        "precision_macro": 0.6602,
+        "recall_macro": 0.6597,
+        "f1_macro": 0.6565,
+        "per_class": {
+          "HIGH": {
+            "precision": 0.7407,
+            "recall": 0.8333,
+            "f1": 0.7843,
+            "support": 48
+          },
+          "MODERATE": {
+            "precision": 0.56,
+            "recall": 0.4375,
+            "f1": 0.4912,
+            "support": 32
+          },
+          "LOW": {
+            "precision": 0.68,
+            "recall": 0.7083,
+            "f1": 0.6939,
+            "support": 24
+          }
+        },
+        "confusion_matrix": [
+          [
+            40,
+            7,
+            1
+          ],
+          [
+            11,
+            14,
+            7
+          ],
+          [
+            3,
+            4,
+            17
+          ]
+        ]
+      },
+      "fit_seconds": 0.336,
+      "cv_fit_seconds_mean": 0.303,
+      "predict_ms_per_100": 9.323
+    }
+  ],
+  "stats": {
+    "friedman": {
+      "statistic": 15.672,
+      "p": 0.001324
+    },
+    "pairwise": [
+      {
+        "a": "random_forest",
+        "b": "svm",
+        "p": 0.13364,
+        "p_holm": 0.13364
+      },
+      {
+        "a": "random_forest",
+        "b": "naive_bayes",
+        "p": 0.001027,
+        "p_holm": 0.002054
+      },
+      {
+        "a": "random_forest",
+        "b": "knn",
+        "p": 6.4e-05,
+        "p_holm": 0.000191
+      }
+    ],
+    "note": "CV folds are not fully independent, so p-values are indicative."
+  },
+  "selection": {
+    "best": "random_forest",
+    "rule_applied": "tie_low_recall",
+    "reasons": [
+      "Mean macro-F1 across 25 cross-validation folds: 0.70 ± 0.05 (SVM: 0.68).",
+      "The top two models are statistically tied: the four models differ (Friedman p = 0.00132), but the top two are not significantly different (Holm-adjusted Wilcoxon p = 0.13); the tie was broken by the higher recall on LOW (programs requiring intervention).",
+      "Recall on LOW (programs requiring intervention): 0.75 — 18 of 24 LOW activities in the holdout set were identified.",
+      "Holdout test macro-F1: 0.70; accuracy 0.70.",
+      "Most influential features: satisfaction_scaled, sentiment_mean, attendance_rate."
+    ],
+    "ranking": [
+      "random_forest",
+      "svm",
+      "naive_bayes",
+      "knn"
+    ],
+    "others": {
+      "svm": "SVM: macro-F1 0.68 (-0.02 vs best); LOW recall 0.67 (-0.03); SD 0.05; not significantly different (Holm p = 0.134)",
+      "naive_bayes": "Naïve Bayes: macro-F1 0.66 (-0.04 vs best); LOW recall 0.66 (-0.04); least stable across folds (SD 0.06); significantly lower (Holm p = 0.00205)",
+      "knn": "KNN: macro-F1 0.64 (-0.05 vs best); lowest LOW recall (0.57); SD 0.05; significantly lower (Holm p = 0.000191)"
+    },
+    "significant": false
+  },
+  "ablation": {
+    "structured_only": [
+      0.6515,
+      0.0535
+    ],
+    "nlp_only": [
+      0.6149,
+      0.0563
+    ],
+    "combined": [
+      0.6973,
+      0.0495
+    ]
+  },
+  "loio": [
+    {
+      "institution": "SCH-A",
+      "n_test": 132,
+      "f1_macro": 0.6704
+    },
+    {
+      "institution": "SCH-B",
+      "n_test": 133,
+      "f1_macro": 0.6864
+    },
+    {
+      "institution": "SCH-C",
+      "n_test": 110,
+      "f1_macro": 0.6602
+    },
+    {
+      "institution": "SCH-D",
+      "n_test": 145,
+      "f1_macro": 0.752
+    }
+  ],
+  "learning_curve": [
+    {
+      "train_size": 66,
+      "f1_mean": 0.6789,
+      "f1_sd": 0.0701
+    },
+    {
+      "train_size": 132,
+      "f1_mean": 0.6691,
+      "f1_sd": 0.0328
+    },
+    {
+      "train_size": 199,
+      "f1_mean": 0.6898,
+      "f1_sd": 0.0266
+    },
+    {
+      "train_size": 265,
+      "f1_mean": 0.6933,
+      "f1_sd": 0.0555
+    },
+    {
+      "train_size": 332,
+      "f1_mean": 0.7081,
+      "f1_sd": 0.0718
+    }
+  ],
+  "learning_curve_reading": "still_rising",
+  "importance": [
+    {
+      "feature": "satisfaction_scaled",
+      "mean": 0.0508,
+      "sd": 0.0241
+    },
+    {
+      "feature": "sentiment_mean",
+      "mean": 0.0473,
+      "sd": 0.0114
+    },
+    {
+      "feature": "attendance_rate",
+      "mean": 0.0261,
+      "sd": 0.0257
+    },
+    {
+      "feature": "n_comments",
+      "mean": 0.0105,
+      "sd": 0.0082
+    },
+    {
+      "feature": "beneficiary_group",
+      "mean": 0.0082,
+      "sd": 0.0054
+    },
+    {
+      "feature": "partner_community_type",
+      "mean": 0.0082,
+      "sd": 0.0074
+    },
+    {
+      "feature": "topic_3",
+      "mean": 0.0076,
+      "sd": 0.0074
+    },
+    {
+      "feature": "topic_1",
+      "mean": 0.0058,
+      "sd": 0.0078
+    },
+    {
+      "feature": "topic_0",
+      "mean": 0.0047,
+      "sd": 0.0058
+    },
+    {
+      "feature": "program_type",
+      "mean": 0.0047,
+      "sd": 0.0057
+    },
+    {
+      "feature": "pct_positive",
+      "mean": 0.0035,
+      "sd": 0.0249
+    },
+    {
+      "feature": "log_participants",
+      "mean": 0.0017,
+      "sd": 0.0099
+    },
+    {
+      "feature": "previous_class",
+      "mean": 0.0001,
+      "sd": 0.0051
+    },
+    {
+      "feature": "is_repeat",
+      "mean": 0.0,
+      "sd": 0.0
+    },
+    {
+      "feature": "topic_4",
+      "mean": -0.0007,
+      "sd": 0.0139
+    }
+  ],
+  "topics": [
+    {
+      "index": 0,
+      "terms": [
+        "materials",
+        "malinaw",
+        "salamat",
+        "useful",
+        "handouts",
+        "magpaliwanag",
+        "facilitator",
+        "maganda"
+      ]
+    },
+    {
+      "index": 1,
+      "terms": [
+        "registration",
+        "assist",
+        "pag",
+        "maayos",
+        "disorganized",
+        "walang",
+        "magulo",
+        "pila"
+      ]
+    },
+    {
+      "index": 2,
+      "terms": [
+        "venue",
+        "comfortable",
+        "clean",
+        "kulang",
+        "mainit",
+        "upuan",
+        "crowded",
+        "hot"
+      ]
+    },
+    {
+      "index": 3,
+      "terms": [
+        "magturo",
+        "magaling",
+        "masaya",
+        "speakers",
+        "organized",
+        "tulong",
+        "napakalaking",
+        "nito"
+      ]
+    },
+    {
+      "index": 4,
+      "terms": [
+        "topic",
+        "life",
+        "daily",
+        "helpful",
+        "relevant",
+        "needs",
+        "planned",
+        "schedule"
+      ]
+    },
+    {
+      "index": 5,
+      "terms": [
+        "oras",
+        "sakto",
+        "nakakapagod",
+        "mas",
+        "mahaba",
+        "planned",
+        "schedule",
+        "maganda"
+      ]
+    }
+  ],
+  "warnings": [],
+  "elapsed_seconds": 256.3
+}

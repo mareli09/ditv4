@@ -1,0 +1,175 @@
+<?php
+
+use App\Models\MlRun;
+use App\Services\MlExportService;
+use App\Services\MlService;
+use App\Services\NlpAnalysisService;
+use App\Services\OutreachImportService;
+use App\Services\PredictionService;
+use App\Services\TrainingService;
+use Illuminate\Foundation\Inspiring;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Schedule;
+
+Artisan::command('inspire', function () {
+    $this->comment(Inspiring::quote());
+})->purpose('Display an inspiring quote');
+
+/*
+|--------------------------------------------------------------------------
+| 4CESO machine-learning decision support
+|--------------------------------------------------------------------------
+*/
+
+Artisan::command('ml:health', function (MlService $ml) {
+    $report = $ml->health();
+    if (!$report['ok']) {
+        $this->error($report['error'] ?? implode('; ', $report['errors'] ?? ['Python check failed']));
+        return 1;
+    }
+    $this->info('Python ' . $report['python'] . ' (' . $report['executable'] . ')');
+    $this->table(['Library', 'Version'], collect($report['libraries'])->map(fn ($v, $k) => [$k, $v ?? 'MISSING'])->values());
+    return 0;
+})->purpose('Check the Python interpreter and ML libraries');
+
+Artisan::command('ml:import-synthetic', function (OutreachImportService $import) {
+    try {
+        $r = $import->importSynthetic();
+    } catch (\Throwable $e) {
+        $this->error($e->getMessage());
+        return 1;
+    }
+    $this->info("Imported {$r['activities']} synthetic activities, {$r['projects']} programs, {$r['comments']} comments (with two simulated rater labels each).");
+    $this->warn(config('ml.synthetic_banner'));
+    return 0;
+})->purpose('Load the synthetic demonstration data (ML_ALLOW_SYNTHETIC=true only)');
+
+Artisan::command('ml:purge-synthetic', function (OutreachImportService $import) {
+    $r = $import->purgeSynthetic();
+    $this->info("Deleted {$r['activities']} synthetic activities, {$r['comments']} comments, {$r['projects']} programs, {$r['runs']} synthetic training runs.");
+    return 0;
+})->purpose('Delete every synthetic record (for switching to real data)');
+
+Artisan::command('ml:import {activities : Path to activities.csv} {comments? : Path to comments.csv}', function (OutreachImportService $import) {
+    $v = $import->validate($this->argument('activities'), $this->argument('comments'));
+    foreach ($v['header_errors'] as $e) {
+        $this->error($e);
+    }
+    foreach (['errors' => 'activities.csv', 'comment_errors' => 'comments.csv'] as $key => $file) {
+        foreach (array_slice($v[$key], 0, 50, true) as $line => $msgs) {
+            $this->error("{$file} line {$line}: " . implode('; ', $msgs));
+        }
+    }
+    if ($v['header_errors'] || $v['errors'] || $v['comment_errors']) {
+        $this->error('Nothing was imported.');
+        return 1;
+    }
+    $r = $import->commit($v);
+    \App\Models\AuditLog::record('import.historical', null, $r);
+    $this->info("Imported {$r['activities']} activities, {$r['projects']} programs, {$r['comments']} comments. Label them in the Labeling module.");
+    return 0;
+})->purpose('Import historical outreach activities (and comments) from CSV');
+
+Artisan::command('ml:analyze-feedback', function (NlpAnalysisService $nlp) {
+    try {
+        $r = $nlp->analyze();
+    } catch (\Throwable $e) {
+        $this->error($e->getMessage());
+        return 1;
+    }
+    $this->info("Analyzed {$r['analyzed']} consented comments; {$r['topics']} topics extracted.");
+    return 0;
+})->purpose('Lexicon sentiment + topic extraction for all consented comments');
+
+Artisan::command('ml:export {run? : Existing run id} {--synthetic : Synthetic records only}', function (MlExportService $exporter, MlService $ml) {
+    $synthetic = (bool) $this->option('synthetic');
+    $dir = $this->argument('run')
+        ? $ml->runDirectory(MlRun::findOrFail($this->argument('run'))->id) . '/input'
+        : $ml->storageRoot('exports/' . now()->format('Ymd_His'));
+    $summary = $exporter->write($dir, $exporter->trainingActivities($synthetic), true);
+    $this->info("Exported {$summary['n']} labeled activities and {$summary['n_comments']} comments to {$dir}");
+    $this->line('SHA-256: ' . $summary['dataset_sha256']);
+    return 0;
+})->purpose('Write the anonymized feature-input export');
+
+Artisan::command('ml:train {--synthetic : Train on the synthetic demonstration records} {--allow-mixed : Allow synthetic and real records in one run}', function (TrainingService $training) {
+    try {
+        $run = $training->createRun(null, (bool) $this->option('synthetic'), (bool) $this->option('allow-mixed'));
+    } catch (\Throwable $e) {
+        $this->error($e->getMessage());
+        return 1;
+    }
+    $this->info("Run {$run->id}: training (this can take several minutes)...");
+    $run = $training->execute($run);
+    if ($run->status !== 'succeeded') {
+        $this->error('Training failed: ' . $run->error);
+        return 1;
+    }
+    $r = $run->results;
+    foreach ($run->modelResults as $m) {
+        $this->line(sprintf('  %d. %-24s CV macro-F1 %.3f ± %.3f   holdout macro-F1 %.3f', $m->rank, $m->algorithmName(),
+            $m->cv_metrics['f1_macro'][0], $m->cv_metrics['f1_macro'][1], $m->holdout_metrics['f1_macro']));
+    }
+    $this->info('Best: ' . config('ml.algorithms.' . $r['selection']['best']) . ' (' . $r['selection']['rule_applied'] . ')');
+    foreach ($r['warnings'] ?? [] as $w) {
+        $this->warn($w);
+    }
+    $this->line('Activate the model on /it/ml to use it for predictions.');
+    return 0;
+})->purpose('Train and compare RF, SVM, Naive Bayes and KNN');
+
+Artisan::command('ml:predict {--include-labeled : Also classify labeled activities (actual vs predicted)}', function (PredictionService $predictions) {
+    try {
+        $r = $predictions->predict((bool) $this->option('include-labeled'));
+    } catch (\Throwable $e) {
+        $this->error($e->getMessage());
+        return 1;
+    }
+    $this->info("Stored {$r['predicted']} predictions ({$r['model']}).");
+    $this->comment(config('ml.disclaimer'));
+    return 0;
+})->purpose('Classify completed activities with the active model');
+
+Artisan::command('ml:cleanup', function (MlService $ml) {
+    $cutoff = now()->subDays(config('ml.retention_days'))->getTimestamp();
+    $removed = 0;
+    foreach (['runs/*/input', 'exports/*', 'predictions/*', 'nlp/*', 'imports/*'] as $pattern) {
+        foreach (File::glob($ml->storageRoot($pattern)) as $path) {
+            if (File::isDirectory($path) && File::lastModified($path) < $cutoff) {
+                File::deleteDirectory($path);
+                $removed++;
+            }
+        }
+    }
+    $this->info("Removed {$removed} export folders older than " . config('ml.retention_days') . ' days.');
+    return 0;
+})->purpose('Delete ML exports older than ML_RETENTION_DAYS');
+
+Schedule::command('ml:cleanup')->daily();
+
+/*
+|--------------------------------------------------------------------------
+| Emergency access (works without email; run over SSH on the server)
+|--------------------------------------------------------------------------
+*/
+
+Artisan::command('access:recover {--link : Email a one-time link to RECOVERY_EMAIL instead of printing a password}',
+    function (\App\Services\EmergencyAccessService $access) {
+        if ($this->option('link')) {
+            if (!$access->isConfigured()) {
+                $this->error('RECOVERY_EMAIL is not set in .env.');
+                return 1;
+            }
+            $access->sendLink();
+            $this->info('One-time link sent to ' . $access->maskedEmail() . ' (check storage/logs if MAIL_MAILER=log).');
+            return 0;
+        }
+
+        $password = \Illuminate\Support\Str::password(16, symbols: false);
+        $user = $access->restoreAccount($password, 'console');
+        $this->info('Recovery IT account restored. Log in, fix the locked accounts, then deactivate it.');
+        $this->line("  Email:    {$user->email}");
+        $this->line("  Password: {$password}");
+        return 0;
+    })->purpose('Restore an IT recovery account when nobody can log in');
