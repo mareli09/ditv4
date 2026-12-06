@@ -186,6 +186,37 @@ Artisan::command('ml:forecast-sweep', function (\App\Services\ForecastService $f
 
 Schedule::command('ml:forecast-sweep')->everyFifteenMinutes()->withoutOverlapping();
 
+Artisan::command('ml:test-report', function (\App\Services\TestReportService $reports) {
+    // CLAUDE.md §23 B6: the manuscript reports these pass/fail counts, not test counts alone.
+    $this->info('Running PHPUnit and pytest (several minutes)...');
+    try {
+        $r = $reports->run();
+    } catch (\Throwable $e) {
+        $this->error($e->getMessage());
+        return 1;
+    }
+    $rows = [];
+    foreach ($r['suites'] as $name => $s) {
+        $rows[] = [$name, $s['status'], $s['tests'], $s['passed'], $s['failures'], $s['errors'], $s['skipped'], $s['time_seconds'] . ' s'];
+    }
+    $t = $r['totals'];
+    $rows[] = ['total', $r['all_passed'] ? 'passed' : 'NOT all passed', $t['tests'], $t['passed'], $t['failures'], $t['errors'], $t['skipped'], $r['duration_seconds'] . ' s'];
+    $this->table(['Suite', 'Status', 'Tests', 'Passed', 'Failed', 'Errors', 'Skipped', 'Time'], $rows);
+    foreach ($r['suites'] as $name => $s) {
+        if (!empty($s['reason'])) {
+            $this->warn("{$name}: {$s['reason']}");
+        }
+        foreach ($s['failed_tests'] as $case) {
+            $this->error("{$name} failed: {$case}");
+        }
+    }
+    $env = $r['environment'];
+    $this->line("PHP {$env['php']}, Laravel {$env['laravel']}, PHPUnit " . ($env['phpunit'] ?? '?') . ', Python ' . ($env['python'] ?? '?')
+        . ($env['code_version'] ? ", code {$env['code_version']}" : ''));
+    $this->line('Written to ' . $reports->reportPath());
+    return $r['all_passed'] ? 0 : 1;
+})->purpose('Run PHPUnit + pytest and write storage/app/ml/test-report.json (manuscript test record)');
+
 /*
 |--------------------------------------------------------------------------
 | Emergency access (works without email; run over SSH on the server)

@@ -69,7 +69,7 @@ class MlService
      * variables that also appear in $_SERVER, which drops SYSTEMROOT & co. on Windows: Python's socket module
      * then fails ("WinError 10106") and scikit-learn/joblib cannot be imported. Pass them explicitly.
      */
-    private function processEnvironment(): array
+    public function processEnvironment(): array
     {
         $env = ['PYTHONIOENCODING' => 'utf-8', 'PYTHONUTF8' => '1'];
         foreach (['SYSTEMROOT', 'WINDIR', 'PATH', 'PATHEXT', 'TEMP', 'TMP', 'COMSPEC', 'USERPROFILE', 'APPDATA',
