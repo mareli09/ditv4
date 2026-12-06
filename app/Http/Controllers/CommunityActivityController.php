@@ -79,6 +79,7 @@ class CommunityActivityController extends Controller
             'rating' => $validated['rating'],
             'comment' => $validated['comment'],
             'consent_research' => $request->boolean('consent_research'),
+            'age_confirmed_18' => $request->boolean('age_confirmed_18'),
         ]);
 
         return back()->with('success', 'Thank you for your feedback!');

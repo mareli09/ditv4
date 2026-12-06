@@ -13,11 +13,13 @@ class ActivityFeedback extends Model
     protected $table = 'activity_feedback';
 
     protected $fillable = [
-        'activity_id','user_id','role','source','rating','comment','consent_research','is_synthetic'
+        'activity_id','user_id','role','source','rating','comment','consent_research','is_synthetic',
+        'age_confirmed_18','encoded_by',
     ];
 
     protected $casts = [
         'consent_research' => 'boolean',
+        'age_confirmed_18' => 'boolean',
         'is_synthetic' => 'boolean',
     ];
 
@@ -26,9 +28,9 @@ class ActivityFeedback extends Model
         // partner users see only feedback of their institution's activities (CLAUDE.md rule 10)
         static::addGlobalScope(new ThroughActivityScope());
 
-        // NLP runs only on comments with research consent (imported/synthetic rows are created with consent)
+        // NLP runs only on research-eligible comments (rule 9: consent AND age 18+)
         static::created(function (ActivityFeedback $feedback) {
-            if ($feedback->consent_research && filled($feedback->comment) && !$feedback->is_synthetic) {
+            if ($feedback->isResearchEligible() && filled($feedback->comment) && !$feedback->is_synthetic) {
                 \App\Jobs\AnalyzeFeedbackSentimentJob::dispatch([$feedback->id]);
             }
         });
@@ -37,6 +39,17 @@ class ActivityFeedback extends Model
     public function activity()
     {
         return $this->belongsTo(Activity::class);
+    }
+
+    public function encoder()
+    {
+        return $this->belongsTo(User::class, 'encoded_by');
+    }
+
+    /** Rule 9: research use only with consent AND a confirmed age of 18 or older. */
+    public function isResearchEligible(): bool
+    {
+        return (bool) $this->consent_research && (bool) $this->age_confirmed_18;
     }
 
     public function user()
@@ -50,10 +63,17 @@ class ActivityFeedback extends Model
     }
 
     /**
-     * Comments allowed into NLP/ML: research consent given (or approved import/synthetic rows).
+     * Feedback allowed into any NLP/ML export (CLAUDE.md rule 9): consent_research AND age_confirmed_18.
+     * Approved imports and synthetic rows are stored with both flags set.
      */
+    public function scopeResearchEligible($query)
+    {
+        return $query->where('consent_research', true)->where('age_confirmed_18', true);
+    }
+
+    /** Research-eligible feedback that has a comment (NLP input). */
     public function scopeResearchUsable($query)
     {
-        return $query->where('consent_research', true)->whereNotNull('comment')->where('comment', '!=', '');
+        return $query->researchEligible()->whereNotNull('comment')->where('comment', '!=', '');
     }
 }

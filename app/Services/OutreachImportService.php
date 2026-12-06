@@ -210,7 +210,8 @@ class OutreachImportService
     // ------------------------------------------------------------------ commit
 
     /**
-     * Import validated rows. Imported (real) comments count as approved import (consent_research = true).
+     * Import validated rows. Imported (real) comments count as approved import: the institution attests consent and
+     * adult respondents, so they are stored research-eligible (consent_research = age_confirmed_18 = true, rule 9).
      */
     public function commit(array $validated, bool $synthetic = false): array
     {
@@ -329,7 +330,7 @@ class OutreachImportService
                     'activity_id' => $activityId, 'user_id' => null, 'role' => 'Community',
                     'source' => $synthetic ? 'synthetic' : 'import', 'rating' => null,
                     'comment' => MlExportService::stripPii($c['comment']), 'consent_research' => true,
-                    'is_synthetic' => $synthetic, 'created_at' => $now, 'updated_at' => $now,
+                    'age_confirmed_18' => true, 'is_synthetic' => $synthetic, 'created_at' => $now, 'updated_at' => $now,
                 ];
                 $labels[] = $synthetic ? ($polarity[$c['generator_polarity'] ?? ''] ?? null) : null;
             }

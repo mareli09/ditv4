@@ -11,6 +11,7 @@ LIBS = {
     "scipy": "scipy",
     "joblib": "joblib",
     "vaderSentiment": "vaderSentiment",
+    "segno": "segno",
 }
 
 

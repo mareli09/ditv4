@@ -96,7 +96,7 @@ class ForecastService
     public function history(Activity $activity): Collection
     {
         if (!$activity->project_id || !$activity->start_date) {
-            return collect();
+            return new \Illuminate\Database\Eloquent\Collection(); // write() needs an Eloquent collection
         }
         $start = $activity->start_date->toDateString();
 

@@ -34,6 +34,12 @@ Route::post('/contact', function () {
 
 use App\Http\Controllers\CommunityController;
 
+// Public QR/link feedback form (CLAUDE.md §23 A4): no login, rate-limited submissions, no IP stored.
+Route::get('/f/{token}', [\App\Http\Controllers\Pilot\PublicFeedbackController::class, 'show'])
+    ->name('public.feedback.show');
+Route::post('/f/{token}', [\App\Http\Controllers\Pilot\PublicFeedbackController::class, 'store'])
+    ->middleware('throttle:public-feedback')->name('public.feedback.store');
+
 Route::get('/community/register', [CommunityController::class, 'create'])
     ->name('community.register');
 
@@ -264,6 +270,12 @@ Route::middleware(['auth'])->group(function () {
 
     Route::get('/ceso/activities/{activity}/analyze', [\App\Http\Controllers\CESO\CESOActivityController::class, 'analyzeFeedback'])
         ->name('ceso.activities.analyze');
+
+    // Pilot activity tools (CLAUDE.md §23 A4-A6). CESO incl. partner coordinators (the Activity scope isolates them).
+    Route::middleware('role:CESO')->group(function () {
+        Route::get('/ceso/activities/{activity}/qr', [\App\Http\Controllers\CESO\PilotActivityController::class, 'qr'])
+            ->name('ceso.activities.qr');
+    });
 
     // CESO projects (outreach programs). CESO only; partner coordinators see their own institution's programs.
     Route::middleware('role:CESO')->group(function () {

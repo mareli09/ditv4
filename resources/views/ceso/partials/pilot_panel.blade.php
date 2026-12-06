@@ -8,6 +8,27 @@
     <div class="card-body small">
         <p class="text-muted">Pilot records are validation data only: they are never used to train the models.</p>
 
+        @php
+            $fbAll = $activity->feedback()->count();
+            $fbEligible = $activity->feedback()->researchEligible()->count();
+        @endphp
+        <div class="border rounded p-3 mb-3" id="pilot-feedback">
+            <div class="fw-bold mb-1"><i class="fas fa-qrcode me-1"></i> Participant feedback</div>
+            @if($activity->feedback_token)
+                <div class="input-group input-group-sm mb-2">
+                    <span class="input-group-text">Link</span>
+                    <input type="text" class="form-control" readonly value="{{ route('public.feedback.show', $activity->feedback_token) }}" onclick="this.select()">
+                    @if(auth()->user()->role === 'CESO')
+                        <a class="btn btn-outline-primary" href="{{ route('ceso.activities.qr', $activity) }}" target="_blank" rel="noopener">QR code &amp; A5 poster</a>
+                    @endif
+                </div>
+                <div class="text-muted">Open from the activity day until {{ $activity->feedback_open_until?->format('M d, Y H:i') }}.
+                    Feedback received: <strong>{{ $fbAll }}</strong> (research-eligible, consent and 18+: <strong>{{ $fbEligible }}</strong>).</div>
+            @else
+                <div class="text-muted">No feedback link for this activity.</div>
+            @endif
+        </div>
+
         @unless($blinded ?? true)
             <div class="border rounded p-3" id="early-forecast">
                 <div class="fw-bold mb-1"><i class="fas fa-lock me-1"></i> Early forecast <span class="badge bg-warning text-dark ms-1">exploratory, low confidence</span></div>

@@ -149,7 +149,8 @@ class MlExportService
 
         $participantCounts = \App\Models\ActivityParticipant::whereIn('activity_id', $ids)
             ->selectRaw('activity_id, COUNT(*) as n')->groupBy('activity_id')->pluck('n', 'activity_id');
-        $feedbackStats = ActivityFeedback::whereIn('activity_id', $ids)
+        // rule 9: only research-eligible feedback (consent AND 18+) enters any export, ratings included
+        $feedbackStats = ActivityFeedback::researchEligible()->whereIn('activity_id', $ids)
             ->selectRaw('activity_id, COUNT(*) as n, AVG(rating) as mean_rating')
             ->groupBy('activity_id')->get()->keyBy('activity_id');
         $history = $this->programHistory($activities);

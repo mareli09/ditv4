@@ -150,8 +150,16 @@ class OutreachDataTest extends TestCase
         $this->assertFalse(ActivityFeedback::where('activity_id', $a->id)->sole()->consent_research);
         Queue::assertNotPushed(AnalyzeFeedbackSentimentJob::class);
 
+        // rule 9: consent alone is not enough, the respondent must also confirm age 18+
         $this->actingAs($student)->post("/student/activities/{$b->id}/feedback", ['rating' => 5, 'comment' => 'Maganda', 'consent_research' => '1']);
         $this->assertTrue(ActivityFeedback::where('activity_id', $b->id)->sole()->consent_research);
+        Queue::assertNotPushed(AnalyzeFeedbackSentimentJob::class);
+
+        $c = Activity::factory()->create();
+        $c->participants()->create(['user_id' => $student->id, 'participant_type' => 'student']);
+        $this->actingAs($student)->post("/student/activities/{$c->id}/feedback",
+            ['rating' => 5, 'comment' => 'Very helpful', 'consent_research' => '1', 'age_confirmed_18' => '1']);
+        $this->assertTrue(ActivityFeedback::where('activity_id', $c->id)->sole()->isResearchEligible());
         Queue::assertPushed(AnalyzeFeedbackSentimentJob::class);
     }
 
@@ -161,6 +169,7 @@ class OutreachDataTest extends TestCase
         $a = Activity::factory()->create();
         $a->participants()->create(['user_id' => $community->id, 'participant_type' => 'community']);
         $this->actingAs($community)->get("/community/activities/{$a->id}")->assertOk()
-            ->assertSee('name="consent_research"', false)->assertDontSee('name="consent_research" value="1" checked', false);
+            ->assertSee('name="consent_research"', false)->assertDontSee('name="consent_research" value="1" checked', false)
+            ->assertSee('name="age_confirmed_18"', false)->assertDontSee('name="age_confirmed_18" value="1" checked', false);
     }
 }

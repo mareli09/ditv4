@@ -367,6 +367,7 @@ class CESOActivityController extends Controller
 
         $data['user_id'] = auth()->id();
         $data['consent_research'] = $request->boolean('consent_research');
+        $data['age_confirmed_18'] = $request->boolean('age_confirmed_18');
         $activity->feedback()->create($data);
 
         return back()->with('success', 'Thank you for your feedback.');
@@ -646,7 +647,8 @@ class CESOActivityController extends Controller
         }
 
         // Save feedback (research consent is opt-in)
-        ActivityFeedback::create($validated + ['user_id' => auth()->id(), 'consent_research' => $request->boolean('consent_research')]);
+        ActivityFeedback::create($validated + ['user_id' => auth()->id(), 'consent_research' => $request->boolean('consent_research'),
+            'age_confirmed_18' => $request->boolean('age_confirmed_18')]);
 
         return redirect()->route('community.feedback.form')->with('success', 'Thank you for your feedback!');
     }
@@ -657,9 +659,9 @@ class CESOActivityController extends Controller
 
         $sentiment = $feedback->sentiment;
         if (!$sentiment) {
-            $explanation = $feedback->consent_research
+            $explanation = $feedback->isResearchEligible()
                 ? 'This comment has not been analysed yet. IT can run "Analyze feedback" on the ML page.'
-                : 'This comment was given without research consent, so it is not analysed.';
+                : 'This comment was given without research consent or without confirming age 18+, so it is not analysed.';
         } else {
             $explanation = sprintf(
                 'Lexicon-based score (VADER + Filipino lexicon, %s): compound %+.2f. Comments scoring at least +0.05 are positive, at most -0.05 negative, otherwise neutral, so this comment is %s.',
