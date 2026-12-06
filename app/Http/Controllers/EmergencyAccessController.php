@@ -46,7 +46,7 @@ class EmergencyAccessController extends Controller
 
     public function reset(Request $request, string $token)
     {
-        $request->validate(['password' => 'required|confirmed|min:12']);
+        $request->validate(['password' => ['required', 'confirmed', 'min:12', \Illuminate\Validation\Rules\Password::defaults()]]);
 
         abort_unless($this->access->redeem($token, $request->password), 403, 'This emergency access link is invalid, already used, or expired.');
 

@@ -11,6 +11,11 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        // §23 A9: HTTPS only + security headers; trust the hosting proxy so https is detected (TRUSTED_PROXIES)
+        $middleware->web(append: [\App\Http\Middleware\SecurityHeaders::class]);
+        if ($proxies = env('TRUSTED_PROXIES')) {
+            $middleware->trustProxies(at: $proxies === '*' ? '*' : array_map('trim', explode(',', $proxies)));
+        }
         $middleware->alias([
             'role' => \App\Http\Middleware\EnsureRole::class,
             'host' => \App\Http\Middleware\EnsureHostUser::class,

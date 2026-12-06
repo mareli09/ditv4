@@ -13,6 +13,9 @@ WorkingDirectory=/var/www/4ceso
 ExecStart=/usr/bin/php artisan queue:work --sleep=3 --tries=1 --timeout=1100 --max-time=3600
 Restart=always
 RestartSec=5
+# let a running training job finish on stop/restart instead of killing it after 90 s
+TimeoutStopSec=1200
+KillMode=mixed
 
 [Install]
 WantedBy=multi-user.target

@@ -19,6 +19,16 @@ class AuthController extends Controller
             'password' => 'required'
         ]);
 
+        // §23 A9 login throttling: per e-mail + client; failed attempts lock the pair for a while
+        $throttleKey = 'login|' . \Illuminate\Support\Str::lower((string) $request->input('email')) . '|' . $request->ip();
+        if (\Illuminate\Support\Facades\RateLimiter::tooManyAttempts($throttleKey, max(1, (int) config('security.login_max_attempts')))) {
+            $seconds = \Illuminate\Support\Facades\RateLimiter::availableIn($throttleKey);
+            \App\Models\AuditLog::record('auth.lockout', null, ['email_sha256' => hash('sha256', \Illuminate\Support\Str::lower((string) $request->input('email')))]);
+
+            return back()->withInput($request->only('email'))
+                ->with('error', 'Too many login attempts. Try again in ' . max(1, (int) ceil($seconds / 60)) . ' minute(s).');
+        }
+
         if (
             Auth::attempt([
                 'email' => $request->email,
@@ -26,6 +36,7 @@ class AuthController extends Controller
             ])
         ) {
             $user = Auth::user();
+            \Illuminate\Support\Facades\RateLimiter::clear($throttleKey);
 
             // Check if user is archived or inactive
             if ($user->archived_at !== null || !$user->is_active) {
@@ -84,7 +95,9 @@ class AuthController extends Controller
             return redirect('/');
         }
 
-        return back()->with('error', 'Invalid credentials.');
+        \Illuminate\Support\Facades\RateLimiter::hit($throttleKey, max(1, (int) config('security.login_decay_seconds')));
+
+        return back()->withInput($request->only('email'))->with('error', 'Invalid credentials.');
     }
 
     public function logout(Request $request)

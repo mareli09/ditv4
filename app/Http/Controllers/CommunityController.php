@@ -25,7 +25,7 @@ class CommunityController extends Controller
             'barangay' => 'required|string',
             'email' => 'required|email|unique:users',
             'phone' => 'required|string',
-            'password' => 'required|string|min:8|confirmed',
+            'password' => ['required', 'string', 'confirmed', \Illuminate\Validation\Rules\Password::defaults()],
             'joined' => 'nullable|string',
             'privacy' => 'required|accepted'
         ]);

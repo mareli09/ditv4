@@ -50,9 +50,9 @@ return [
     'annotation_sample' => (int) env('ML_ANNOTATION_SAMPLE', 300),
 
     // Pilot protocol deadlines (days after the activity ends)
-    'attendance_due_days' => 3,
+    'attendance_due_days' => (int) env('ML_ATTENDANCE_DUE_DAYS', 3),
 
-    'rating_due_days' => 7,
+    'rating_due_days' => (int) env('ML_RATING_DUE_DAYS', 7),
 
     'topics_k' => (int) env('ML_TOPICS_K', 6),
 

@@ -19,8 +19,8 @@ class CommunityRegistrationTest extends TestCase
             'barangay' => 'San Roque',
             'email' => 'ana@example.com',
             'phone' => '09170000000',
-            'password' => 'my-own-secret',
-            'password_confirmation' => 'my-own-secret',
+            'password' => 'my-own-secret-42',
+            'password_confirmation' => 'my-own-secret-42',
             'privacy' => '1',
         ], $overrides);
     }
@@ -35,7 +35,7 @@ class CommunityRegistrationTest extends TestCase
             ->assertRedirect(route('login'));
         $this->get(route('login'))->assertSee('Registration successful');
 
-        $this->post('/login', ['email' => 'ana@example.com', 'password' => 'my-own-secret'])
+        $this->post('/login', ['email' => 'ana@example.com', 'password' => 'my-own-secret-42'])
             ->assertRedirect(route('community.dashboard'));
         $this->assertAuthenticated();
     }

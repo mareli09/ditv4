@@ -37,7 +37,7 @@ class ITUserController extends Controller
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'email' => 'required|email|unique:users',
-            'password' => 'required|min:6|confirmed',
+            'password' => ['required', 'confirmed', \Illuminate\Validation\Rules\Password::defaults()],
             'role' => 'required|in:IT,CESO,Faculty,Student,Community,Researcher',
             'is_active' => 'boolean'
         ]);
@@ -66,7 +66,7 @@ class ITUserController extends Controller
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'email' => 'required|email|unique:users,email,' . $user->id,
-            'password' => 'nullable|min:6|confirmed',
+            'password' => ['nullable', 'confirmed', \Illuminate\Validation\Rules\Password::defaults()],
             'role' => 'required|in:IT,CESO,Faculty,Student,Community,Researcher',
             'is_active' => 'boolean'
         ]);
@@ -146,7 +146,8 @@ class ITUserController extends Controller
                 ['email' => $data['email'] ?? ''],
                 [
                     'name' => $data['name'] ?? 'Imported User',
-                    'password' => bcrypt('password'),
+                    // random, unknown password: imported users set their own through "Forgot password" (§23 A9)
+                    'password' => bcrypt(\Illuminate\Support\Str::password(32)),
                     'role' => $data['role'] ?? 'Student',
                     'is_active' => $data['is_active'] ?? 1
                 ]

@@ -7,6 +7,8 @@ use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\URL;
+use Illuminate\Validation\Rules\Password;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -24,6 +26,12 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        // §23 A9: https URLs in production; one password policy for every password set in the app
+        if (config('security.force_https')) {
+            URL::forceScheme('https');
+        }
+        Password::defaults(fn () => Password::min(max(8, (int) config('security.password_min_length')))->letters()->numbers());
+
         // Public feedback form (§23 A4): ML_FEEDBACK_RATE_LIMIT submissions per minute per client. The limiter key
         // lives only in the cache (hashed by Laravel) and is never stored with the feedback.
         RateLimiter::for('public-feedback', fn (Request $request) => Limit::perMinute(max(1, (int) config('ml.feedback_rate_limit')))

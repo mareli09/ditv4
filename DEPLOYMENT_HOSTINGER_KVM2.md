@@ -260,8 +260,14 @@ Laravel scheduler (daily cleanup of old ML exports):
 
 ## 13. Backups (free, nightly)
 
+Backups are **encrypted** (AES-256) and should be copied to a second location automatically. Full details,
+the second-location setup (rclone) and the **restore test** are in [DEPLOYMENT.md §7](DEPLOYMENT.md).
+
 ```bash
-sudo apt -y install mysql-client 2>/dev/null; true
+sudo apt -y install mysql-client rclone 2>/dev/null; true
+# backup passphrase: store a copy in your password manager too — without it no backup can be decrypted
+sudo mkdir -p /etc/4ceso && sudo sh -c 'openssl rand -base64 48 > /etc/4ceso/backup.pass' && sudo chmod 600 /etc/4ceso/backup.pass
+sudo cat /etc/4ceso/backup.pass                   # copy it into your password manager now
 sudo cp /var/www/4ceso/deploy/backup.sh /usr/local/bin/4ceso-backup
 sudo chmod 700 /usr/local/bin/4ceso-backup
 sudo /usr/local/bin/4ceso-backup                  # test now: "backup ok: /var/backups/4ceso/..."
@@ -270,7 +276,7 @@ sudo crontab -l                                   # must show the 4ceso-backup l
 sudo crontab -u www-data -l                       # must show the schedule:run line
 ```
 
-Each backup holds the database, uploads, trained models and `.env`, and backups are kept for 14 days. **Also copy one to your laptop** now and then, because a backup on the same server doesn't protect against losing the server:
+Each backup is one encrypted file (`4ceso-<date>.tar.gz.enc`) holding the database, uploads, trained models and `.env`, and backups are kept for 14 days. Set `BACKUP_REMOTE` (DEPLOYMENT.md §7) so every backup is also copied off the server. Until then, **copy them to your laptop** now and then, because a backup on the same server doesn't protect against losing the server:
 ```powershell
 PS> scp -r deploy@<VPS-IP>:/var/backups/4ceso "$env:USERPROFILE\Documents\4ceso-backups"
 ```

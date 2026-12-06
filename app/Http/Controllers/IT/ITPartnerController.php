@@ -71,7 +71,7 @@ class ITPartnerController extends Controller
         $data = $request->validate([
             'name' => 'required|string|max:255',
             'email' => 'required|email|max:255|unique:users,email',
-            'password' => ['required', 'confirmed', Password::min(10)->letters()->numbers()],
+            'password' => ['required', 'confirmed', Password::defaults()],
             'account_type' => ['required', Rule::in(['coordinator', 'rater'])],
         ]);
 
