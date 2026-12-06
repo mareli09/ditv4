@@ -217,6 +217,10 @@ historical data replaces the demonstration data.
    - *Train and compare models* → **Effectiveness classifier** → activate the best model,
    - *Train and compare models* → **Early forecast** → activate it. **Without an active early-forecast model, pilot
      registrations cannot be forecast** (they are recorded as *missed* once the activity starts).
+   - Sensitivity analysis (ML Results, section 18), over SSH, after the synthetic classifier run (10–30 minutes):
+     `cd /var/www/4ceso && sudo -u www-data php artisan ml:sensitivity`. Rerun it after each new synthetic training run.
+   - The test-run record for the manuscript (`php artisan ml:test-report`) runs on a **development copy** only: the
+     server is installed without PHPUnit, and the command refuses to run in production.
 4. Register one test activity as a partner coordinator (a date a few days ahead): the forecast must appear as
    *locked* for the Researcher within a minute (activity page → Pilot panel), and the coordinator must see
    *Blinded during the pilot*. Then delete nothing — archive the test activity, and note its id in the research log
