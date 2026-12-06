@@ -7,7 +7,12 @@ use App\Models\Activity;
 use App\Models\ActivityFeedback;
 use App\Models\User;
 use App\Models\Project;
+use App\Models\AuditLog;
+use App\Models\PartnerInstitution;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class CESOActivityController extends Controller
 {
@@ -30,17 +35,24 @@ class CESOActivityController extends Controller
             abort(403);
         }
 
+        // Pilot registration by a partner coordinator (CLAUDE.md §23 A2)
+        $institution = auth()->user()->partnerInstitution;
+        if ($institution && !config('ml.pilot_mode')) {
+            return back()->withInput()->withErrors(['The pilot is closed: new pilot activities cannot be registered.']);
+        }
+
         $validated = $request->validate([
             'title' => 'required|string|max:255',
             'venue' => 'nullable|string|max:255',
-            'start_date' => 'nullable|date',
+            // protocol: a pilot activity is registered before it takes place
+            'start_date' => $institution ? 'required|date|after_or_equal:today' : 'nullable|date',
             'end_date' => 'nullable|date|after_or_equal:start_date',
             'start_time' => 'nullable',
             'end_time' => 'nullable',
             'conducted_by' => 'nullable|string',
             'fee' => 'nullable|numeric',
             'description' => 'nullable|string',
-            ...self::outreachRules(),
+            ...self::outreachRules($institution),
             'invited_faculty_ids' => 'nullable|array',
             'invited_faculty_ids.*' => 'exists:users,id',
             'invited_staff_ids' => 'nullable|array',
@@ -54,10 +66,21 @@ class CESOActivityController extends Controller
         ]);
 
         $validated['institution_code'] = $validated['institution_code'] ?? null ?: config('ml.institution_code');
-        if ($institution = auth()->user()->partnerInstitution) {
-            // partner activities always belong to the coordinator's institution, identified only by its code
-            $validated['partner_institution_id'] = $institution->id;
-            $validated['institution_code'] = $institution->code;
+        $pilot = [];
+        if ($institution) {
+            self::assertNotStarted($validated);
+            // partner activities always belong to the coordinator's institution, identified only by its code;
+            // participants answer the public feedback form, so the host's user directory is never used
+            $validated = collect($validated)->except(['invited_faculty_ids', 'invited_staff_ids', 'invited_student_ids',
+                'invited_community_ids', 'invited_other_names'])->all();
+            $pilot = [
+                'partner_institution_id' => $institution->id,
+                'institution_code' => $institution->code,
+                'data_source' => 'pilot',
+                'is_synthetic' => false,
+                'registered_at' => now(),
+                'feedback_token' => Activity::generateFeedbackToken(),
+            ];
         }
 
         $activity = Activity::create(array_merge(
@@ -67,8 +90,15 @@ class CESOActivityController extends Controller
                 'attachments' => null,
                 'entry_code' => Activity::generateEntryCode(),
                 'requires_entry_code' => true
-            ]
+            ],
+            $pilot
         ));
+
+        if ($activity->isPilot()) {
+            $activity->update(['feedback_open_until' => $activity->feedbackWindowEnd()]);
+            AuditLog::record('pilot.register', $activity, ['institution' => $institution->code]);
+            $this->afterPilotRegistration($activity);
+        }
 
         // Attach participants from database
         $participantMaps = [
@@ -121,17 +151,21 @@ class CESOActivityController extends Controller
     {
         if (auth()->user()->role !== 'CESO') abort(403);
 
+        // a pilot activity keeps its institution and pilot fields; it cannot move before its registration
+        $pilotInstitution = $activity->isPilot() ? $activity->partnerInstitution : null;
         $validated = $request->validate([
             'title' => 'required|string|max:255',
             'venue' => 'nullable|string|max:255',
-            'start_date' => 'nullable|date',
+            'start_date' => $activity->isPilot() && $activity->registered_at
+                ? 'required|date|after_or_equal:' . $activity->registered_at->toDateString()
+                : 'nullable|date',
             'end_date' => 'nullable|date|after_or_equal:start_date',
             'start_time' => 'nullable',
             'end_time' => 'nullable',
             'conducted_by' => 'nullable|string',
             'fee' => 'nullable|numeric',
             'description' => 'nullable|string',
-            ...self::outreachRules(),
+            ...self::outreachRules($pilotInstitution),
             'invited_faculty_ids' => 'nullable|array',
             'invited_faculty_ids.*' => 'exists:users,id',
             'invited_staff_ids' => 'nullable|array',
@@ -145,16 +179,21 @@ class CESOActivityController extends Controller
         ]);
 
         $validated['institution_code'] = $validated['institution_code'] ?? null ?: config('ml.institution_code');
-        if ($institution = auth()->user()->partnerInstitution) {
-            // partner activities always belong to the coordinator's institution, identified only by its code
-            $validated['partner_institution_id'] = $institution->id;
-            $validated['institution_code'] = $institution->code;
+        if ($pilotInstitution) {
+            $validated['institution_code'] = $pilotInstitution->code;
         }
 
         // Update activity fields (don't change created_by)
         $activity->update(
             collect($validated)->except(['invited_faculty_ids', 'invited_staff_ids', 'invited_student_ids', 'invited_community_ids', 'invited_other_names'])->toArray()
         );
+
+        if ($activity->isPilot()) {
+            $activity->update(['feedback_open_until' => $activity->fresh()->feedbackWindowEnd()]);
+            AuditLog::record('pilot.update', $activity, ['fields' => array_keys($activity->getChanges())]);
+
+            return redirect()->route('ceso.activities.show', $activity->id)->with('success', 'Activity updated.');
+        }
 
         // Remove existing participants and re-attach
         $activity->participants()->delete();
@@ -654,19 +693,42 @@ class CESOActivityController extends Controller
     /**
      * Validation rules for the 4CESO outreach record fields.
      */
-    private static function outreachRules(): array
+    private static function outreachRules(?PartnerInstitution $pilotInstitution = null): array
     {
+        // pilot activities (§23 A2): program, program type, community type, beneficiary group, city, target required;
+        // the program must belong to the same partner institution (the exists rule bypasses Eloquent scopes)
+        $req = $pilotInstitution ? 'required' : 'nullable';
+
         return [
-            'project_id' => 'nullable|exists:projects,id',
+            'project_id' => $pilotInstitution
+                ? ['required', Rule::exists('projects', 'id')->where('partner_institution_id', $pilotInstitution->id)]
+                : 'nullable|exists:projects,id',
             'institution_code' => ['nullable', 'string', 'max:10', 'regex:/^[A-Za-z0-9-]+$/'],
             'college' => 'nullable|string|max:255',
-            'program_type' => ['nullable', \Illuminate\Validation\Rule::in(config('ml.program_types'))],
-            'partner_community_type' => ['nullable', \Illuminate\Validation\Rule::in(config('ml.partner_community_types'))],
-            'beneficiary_group' => ['nullable', \Illuminate\Validation\Rule::in(config('ml.beneficiary_groups'))],
-            'city' => ['nullable', 'string', 'max:100', 'not_regex:/\d/'],
+            'program_type' => [$req, Rule::in(config('ml.program_types'))],
+            'partner_community_type' => [$req, Rule::in(config('ml.partner_community_types'))],
+            'beneficiary_group' => [$req, Rule::in(config('ml.beneficiary_groups'))],
+            'city' => [$req, 'string', 'max:100', 'not_regex:/\d/'],
             'academic_year' => ['nullable', 'regex:/^\d{4}-\d{4}$/'],
-            'target_participants' => 'nullable|integer|min:1|max:100000',
+            'target_participants' => $req . '|integer|min:1|max:100000',
             'objectives_achieved' => 'nullable|in:Fully,Partly,Not',
         ];
+    }
+
+    /** Same-day registration is allowed only before the start time (the forecast must precede the activity). */
+    private static function assertNotStarted(array $validated): void
+    {
+        $start = Carbon::parse($validated['start_date']);
+        if ($start->isToday() && !empty($validated['start_time'])
+            && Carbon::parse($validated['start_date'] . ' ' . $validated['start_time'])->lte(now())) {
+            throw ValidationException::withMessages([
+                'start_time' => 'This activity has already started. Pilot activities must be registered before they take place.',
+            ]);
+        }
+    }
+
+    /** Hook for the early forecast (A3). */
+    private function afterPilotRegistration(Activity $activity): void
+    {
     }
 }

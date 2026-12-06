@@ -30,6 +30,8 @@
         @endif
     </div>
 
+    @include('ceso.partials.pilot_panel')
+
     @if(session('success'))
         <div class="alert alert-success">{{ session('success') }}</div>
     @endif

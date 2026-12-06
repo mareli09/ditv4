@@ -5,7 +5,20 @@
 @section('content')
 
 <div class="container-fluid">
-    <h3 class="fw-bold mb-3">Create Activity</h3>
+    @php($pilotInst = auth()->user()->partnerInstitution)
+    <h3 class="fw-bold mb-3">{{ $pilotInst ? 'Register Pilot Activity · ' . $pilotInst->code : 'Create Activity' }}</h3>
+
+    @if($pilotInst)
+    <div class="alert alert-primary">
+        <strong>Pilot registration.</strong> Register the activity <em>before</em> it takes place (the start date cannot be in the past).
+        Required: program, program type, partner community type, beneficiary group, city, start date and target participants.
+        On saving, the system records an early forecast and locks it; it stays hidden during the pilot.
+        Participants give feedback through the QR code / link shown on the activity page (no login).
+    </div>
+    @endif
+    @if($errors->any())
+        <div class="alert alert-danger">@foreach($errors->all() as $e)<div>{{ $e }}</div>@endforeach</div>
+    @endif
 
     <!-- Entry Code Information -->
     <div class="alert alert-info alert-dismissible fade show" role="alert">
@@ -39,7 +52,7 @@
                 <div class="row g-3 mb-3">
                     <div class="col-md-3">
                         <label class="form-label">Start Date</label>
-                        <input type="date" name="start_date" class="form-control" value="{{ old('start_date') }}">
+                        <input type="date" name="start_date" class="form-control" value="{{ old('start_date') }}" @if($pilotInst) required min="{{ now()->toDateString() }}" @endif>
                     </div>
                     <div class="col-md-3">
                         <label class="form-label">End Date</label>
@@ -62,6 +75,7 @@
 
                 @include('ceso.partials.outreach_fields', ['activity' => null])
 
+                @unless($pilotInst)
                 <h5 class="mt-4">Invited Participants</h5>
                 
                 <!-- Add Participant Form -->
@@ -121,6 +135,8 @@
                     </div>
                 </div>
 
+                @endunless
+
                 <div class="mt-3 mb-3">
                     <label class="form-label">Fee / Expenses (₱)</label>
                     <input type="number" name="fee" class="form-control" value="{{ old('fee') }}">
@@ -147,6 +163,7 @@
     </div>
 </div>
 
+@unless($pilotInst)
 <script>
 // Database users data passed from controller
 const facultyData = @json($faculty);
@@ -351,5 +368,6 @@ document.getElementById('otherName').addEventListener('keyup', function(e) {
     if (e.key === 'Enter') addParticipant();
 });
 </script>
+@endunless
 
 @endsection

@@ -25,7 +25,8 @@ class PublicStatsService
     private function compute(bool $demo): array
     {
         // historical (imported/synthetic) records may carry only a month/year, so they count once evaluated
-        $base = Activity::query()->where('is_synthetic', $demo)->where(function ($q) {
+        // the host's own activities only: partner-institution (pilot) activities are never on public pages
+        $base = Activity::query()->withoutGlobalScopes()->whereNull('partner_institution_id')->where('is_synthetic', $demo)->where(function ($q) {
             $q->whereIn('data_source', ['import', 'synthetic'])->orWhere(fn ($q2) => $q2->completed());
         });
         $activities = (clone $base)->get(['id', 'program_type', 'academic_year', 'start_date', 'target_participants', 'city', 'venue', 'beneficiary_group']);

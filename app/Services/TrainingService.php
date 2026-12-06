@@ -57,7 +57,7 @@ class TrainingService
         try {
             $selection = $run->allow_mixed ? null : $run->uses_synthetic;
             $activities = $this->exporter->trainingActivities($selection);
-            $kappa = $this->labeling->kappa($selection);
+            $kappa = $this->labeling->kappa($selection, includePilot: false);
             $inputDir = $this->ml->runDirectory($run->id) . DIRECTORY_SEPARATOR . 'input';
             $summary = $this->exporter->write($inputDir, $activities, true, [
                 'rater_kappa' => $kappa['kappa'],

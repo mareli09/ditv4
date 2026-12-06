@@ -31,6 +31,29 @@ return [
 
     'retention_days' => (int) env('ML_RETENTION_DAYS', 30),
 
+    /*
+    | Phase 2 — pilot with partner institutions (CLAUDE.md §23.3)
+    | pilot_mode: partner coordinators may register pilot activities, the public QR/link feedback form is open,
+    |             and an early forecast is locked at registration. Partner scoping is ALWAYS enforced (rule 10).
+    | pilot_blind: hide forecasts/predictions of pilot activities from everyone except Researcher and IT.
+    */
+    'pilot_mode' => filter_var(env('ML_PILOT_MODE', true), FILTER_VALIDATE_BOOLEAN),
+
+    'pilot_blind' => filter_var(env('ML_PILOT_BLIND', true), FILTER_VALIDATE_BOOLEAN),
+
+    'feedback_window_days' => (int) env('ML_FEEDBACK_WINDOW_DAYS', 14),
+
+    'feedback_rate_limit' => (int) env('ML_FEEDBACK_RATE_LIMIT', 10),
+
+    'pilot_min_activities' => (int) env('ML_PILOT_MIN_ACTIVITIES', 15),
+
+    'annotation_sample' => (int) env('ML_ANNOTATION_SAMPLE', 300),
+
+    // Pilot protocol deadlines (days after the activity ends)
+    'attendance_due_days' => 3,
+
+    'rating_due_days' => 7,
+
     'topics_k' => (int) env('ML_TOPICS_K', 6),
 
     'seed' => 42,

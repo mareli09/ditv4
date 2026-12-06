@@ -44,13 +44,14 @@ class MlExportService
     }
 
     /**
-     * Training set: activities with a final label (a label is only given after the activity was evaluated,
+     * Training set: non-pilot activities with a final label (a label is only given after the activity was evaluated,
      * so no date check: some historical records carry only a month/year).
      * $synthetic: true = synthetic only, false = real only, null = both (allow-mixed).
      */
     public function trainingActivities(?bool $synthetic): Collection
     {
-        $query = Activity::query()->whereHas('label');
+        // pilot activities are validation data, never training data (CLAUDE.md rule 7)
+        $query = Activity::query()->notPilot()->whereHas('label');
         if ($synthetic !== null) {
             $query->where('is_synthetic', $synthetic);
         }

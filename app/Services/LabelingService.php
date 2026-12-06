@@ -98,9 +98,10 @@ class LabelingService
 
     /**
      * Cohen's kappa between rater 1 and rater 2 (first and second rating per activity) over all
-     * double-rated activities, optionally restricted to synthetic or real records.
+     * double-rated activities, optionally restricted to synthetic or real records (and without pilot records,
+     * which are never training data).
      */
-    public function kappa(?bool $synthetic = null): array
+    public function kappa(?bool $synthetic = null, bool $includePilot = true): array
     {
         $query = ActivityLabelRating::query()
             ->join('activities', 'activities.id', '=', 'activity_label_ratings.activity_id')
@@ -110,6 +111,9 @@ class LabelingService
             ->orderBy('activity_label_ratings.id');
         if ($synthetic !== null) {
             $query->where('activities.is_synthetic', $synthetic);
+        }
+        if (!$includePilot) {
+            $query->where('activities.data_source', '!=', 'pilot');
         }
 
         $pairs = [];

@@ -18,8 +18,9 @@ class Activity extends Model
         'project_id','activity_code','institution_code','college','program_type','partner_community_type',
         'beneficiary_group','city','academic_year','target_participants','objectives_achieved',
         'data_source','is_synthetic',
-        // Phase 2 pilot
-        'partner_institution_id',
+        // Phase 2 pilot (set by the app, never taken from request input)
+        'partner_institution_id','registered_at','attendance_count','attendance_entered_at','attendance_entered_by',
+        'feedback_token','feedback_open_until',
     ];
 
     protected $casts = [
@@ -28,6 +29,9 @@ class Activity extends Model
         'attachments' => 'array',
         'archived_at' => 'datetime',
         'is_synthetic' => 'boolean',
+        'registered_at' => 'datetime',
+        'attendance_entered_at' => 'datetime',
+        'feedback_open_until' => 'datetime',
     ];
 
     protected static function booted(): void
@@ -88,6 +92,47 @@ class Activity extends Model
     public function topicWeights()
     {
         return $this->hasMany(ActivityTopicWeight::class);
+    }
+
+    /** Pilot activity of a partner institution: validation data, never training data (rule 7). */
+    public function isPilot(): bool
+    {
+        return $this->data_source === 'pilot';
+    }
+
+    /** Unguessable token for the public feedback form /f/{token} (A4). */
+    public static function generateFeedbackToken(): string
+    {
+        do {
+            $token = \Illuminate\Support\Str::random(40);
+        } while (static::withoutGlobalScopes()->where('feedback_token', $token)->exists());
+
+        return $token;
+    }
+
+    /** The public feedback form closes ML_FEEDBACK_WINDOW_DAYS after the activity ends. */
+    public function feedbackWindowEnd(): ?\Illuminate\Support\Carbon
+    {
+        $last = $this->end_date ?? $this->start_date;
+
+        return $last ? $last->copy()->endOfDay()->addDays(config('ml.feedback_window_days')) : null;
+    }
+
+    /** Last day of the activity (end date, else start date). */
+    public function lastDay(): ?\Illuminate\Support\Carbon
+    {
+        return $this->end_date ?? $this->start_date;
+    }
+
+    public function scopePilot($query)
+    {
+        return $query->where('data_source', 'pilot');
+    }
+
+    /** Training and model-development data: everything except pilot activities (CLAUDE.md rule 7). */
+    public function scopeNotPilot($query)
+    {
+        return $query->where('data_source', '!=', 'pilot');
     }
 
     /**
