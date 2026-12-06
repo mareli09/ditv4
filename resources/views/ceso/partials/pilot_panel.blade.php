@@ -20,6 +20,7 @@
                     <input type="text" class="form-control" readonly value="{{ route('public.feedback.show', $activity->feedback_token) }}" onclick="this.select()">
                     @if(auth()->user()->role === 'CESO')
                         <a class="btn btn-outline-primary" href="{{ route('ceso.activities.qr', $activity) }}" target="_blank" rel="noopener">QR code &amp; A5 poster</a>
+                        <a class="btn btn-outline-primary" href="{{ route('ceso.activities.paper-feedback', $activity) }}">Encode paper forms</a>
                     @endif
                 </div>
                 <div class="text-muted">Open from the activity day until {{ $activity->feedback_open_until?->format('M d, Y H:i') }}.

@@ -275,6 +275,10 @@ Route::middleware(['auth'])->group(function () {
     Route::middleware('role:CESO')->group(function () {
         Route::get('/ceso/activities/{activity}/qr', [\App\Http\Controllers\CESO\PilotActivityController::class, 'qr'])
             ->name('ceso.activities.qr');
+        Route::get('/ceso/activities/{activity}/paper-feedback', [\App\Http\Controllers\CESO\PilotActivityController::class, 'paperForm'])
+            ->name('ceso.activities.paper-feedback');
+        Route::post('/ceso/activities/{activity}/paper-feedback', [\App\Http\Controllers\CESO\PilotActivityController::class, 'paperStore'])
+            ->name('ceso.activities.paper-feedback.store');
     });
 
     // CESO projects (outreach programs). CESO only; partner coordinators see their own institution's programs.
