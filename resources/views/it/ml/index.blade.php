@@ -121,6 +121,13 @@
                 <form method="POST" action="{{ route('it.ml.train') }}" class="d-flex gap-2 flex-wrap align-items-end">
                     @csrf
                     <div>
+                        <label class="form-label">Model</label>
+                        <select name="task" class="form-select form-select-sm">
+                            <option value="classify">Effectiveness classifier</option>
+                            <option value="forecast">Early forecast (pre-activity, exploratory)</option>
+                        </select>
+                    </div>
+                    <div>
                         <label class="form-label">Records</label>
                         <select name="data" class="form-select form-select-sm">
                             <option value="real">Real records only</option>
@@ -130,7 +137,9 @@
                     </div>
                     <button class="btn btn-sm btn-success"><i class="fas fa-play me-1"></i> Train</button>
                 </form>
-                <p class="text-muted mt-2 mb-0">Runs in the queue (<code>php artisan queue:work</code> must be running).</p>
+                <p class="text-muted mt-2 mb-0">Runs in the queue (<code>php artisan queue:work</code> must be running).
+                    The early forecast uses only information available before an activity (§23 A3) and is compared with
+                    majority-class and stratified-random baselines. Pilot records are never used for training.</p>
             </div>
         </div>
     </div>
@@ -140,22 +149,31 @@
 <div class="card shadow-sm mb-4">
     <div class="card-header bg-light d-flex justify-content-between align-items-center">
         <strong><i class="fas fa-clock-rotate-left me-1"></i> Training runs</strong>
-        @if($activeModel)
-            <span class="small">Active model: <strong>{{ $activeModel->algorithmName() }}</strong> (run {{ substr($activeModel->ml_run_id, 0, 8) }}, activated {{ $activeModel->activated_at?->format('M d, Y H:i') }})</span>
-        @else
-            <span class="small text-muted">No active model</span>
-        @endif
+        <span class="small">
+            @if($activeModel)
+                Active classifier: <strong>{{ $activeModel->algorithmName() }}</strong> (run {{ substr($activeModel->ml_run_id, 0, 8) }}, activated {{ $activeModel->activated_at?->format('M d, Y H:i') }})
+            @else
+                <span class="text-muted">No active classifier</span>
+            @endif
+            ·
+            @if($activeForecastModel)
+                Active early forecast: <strong>{{ $activeForecastModel->algorithmName() }}</strong> (run {{ substr($activeForecastModel->ml_run_id, 0, 8) }})
+            @else
+                <span class="text-danger">No active early-forecast model — pilot registrations cannot be forecast</span>
+            @endif
+        </span>
     </div>
     <div class="table-responsive">
         <table class="table table-sm table-hover mb-0 align-middle small">
             <thead class="table-light">
-                <tr><th>Run</th><th>Status</th><th>Data</th><th>n</th><th>Best model</th><th>Started</th><th>Finished</th><th class="text-end">Actions</th></tr>
+                <tr><th>Run</th><th>Model</th><th>Status</th><th>Data</th><th>n</th><th>Best model</th><th>Started</th><th>Finished</th><th class="text-end">Actions</th></tr>
             </thead>
             <tbody>
             @forelse($runs as $run)
                 @php($model = $run->models->first())
                 <tr>
                     <td><code>{{ substr($run->id, 0, 8) }}</code></td>
+                    <td>{!! $run->isForecast() ? '<span class="badge bg-warning text-dark">early forecast</span>' : '<span class="badge bg-light text-dark border">classifier</span>' !!}</td>
                     <td>
                         <span class="badge run-status bg-{{ ['queued' => 'secondary', 'running' => 'info', 'succeeded' => 'success', 'failed' => 'danger'][$run->status] }}"
                               data-run="{{ $run->id }}" data-status="{{ $run->status }}">{{ $run->status }}</span>
@@ -168,7 +186,7 @@
                     <td class="text-end text-nowrap">
                         <button class="btn btn-sm btn-outline-secondary" data-bs-toggle="collapse" data-bs-target="#log-{{ $run->id }}">Log</button>
                         @if($run->status === 'succeeded')
-                            <a class="btn btn-sm btn-outline-primary" href="{{ route('ceso.ml.index', ['run' => $run->id]) }}">Results</a>
+                            <a class="btn btn-sm btn-outline-primary" href="{{ $run->isForecast() ? route('ceso.ml.index') . '#early-forecast' : route('ceso.ml.index', ['run' => $run->id]) }}">Results</a>
                         @endif
                         @if($model && !$model->is_active)
                             <form method="POST" action="{{ route('it.ml.models.activate', $model) }}" class="d-inline">
@@ -187,13 +205,13 @@
                     </td>
                 </tr>
                 <tr class="collapse" id="log-{{ $run->id }}">
-                    <td colspan="8">
+                    <td colspan="9">
                         @if($run->error)<div class="alert alert-danger py-2 mb-2" style="white-space: pre-wrap;">{{ $run->error }}</div>@endif
                         <pre class="bg-dark text-light p-2 mb-0 small run-log" data-run="{{ $run->id }}" style="max-height: 300px; overflow:auto;">{{ $run->log ?: 'No log yet.' }}</pre>
                     </td>
                 </tr>
             @empty
-                <tr><td colspan="8" class="text-center text-muted py-3">No training runs yet.</td></tr>
+                <tr><td colspan="9" class="text-center text-muted py-3">No training runs yet.</td></tr>
             @endforelse
             </tbody>
         </table>

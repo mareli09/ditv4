@@ -49,6 +49,7 @@ class ITMlController extends Controller
             ],
             'runs' => MlRun::with(['models', 'trigger:id,name'])->latest()->paginate(10),
             'activeModel' => MlModel::active(),
+            'activeForecastModel' => MlModel::active('forecast'),
             'allowSynthetic' => (bool) config('ml.allow_synthetic'),
             'minPerClass' => config('ml.min_labels_per_class'),
         ]);
@@ -135,12 +136,13 @@ class ITMlController extends Controller
     public function train(Request $request)
     {
         Gate::authorize('ml.manage');
-        $data = $request->validate(['data' => 'required|in:real,synthetic,mixed']);
+        $data = $request->validate(['data' => 'required|in:real,synthetic,mixed', 'task' => 'nullable|in:classify,forecast']);
         if (MlRun::whereIn('status', ['queued', 'running'])->exists()) {
             return back()->withErrors(['A training run is already queued or running.']);
         }
         try {
-            $run = $this->training->createRun($request->user(), $data['data'] === 'synthetic', $data['data'] === 'mixed');
+            $run = $this->training->createRun($request->user(), $data['data'] === 'synthetic', $data['data'] === 'mixed',
+                $data['task'] ?? 'classify');
         } catch (\Throwable $e) {
             return back()->withErrors([$e->getMessage()]);
         }

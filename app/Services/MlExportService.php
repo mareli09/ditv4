@@ -19,6 +19,10 @@ class MlExportService
         'beneficiary_group', 'previous_class', 'is_repeat', 'target_participants', 'actual_participants',
         'evaluation_responses', 'rating_scale_max', 'mean_rating', 'mean_satisfaction',
         'effectiveness_class', 'is_synthetic',
+        // history keys for the early forecast (§23 A3): never model inputs (leakage guard in features.py).
+        // program_code = "P{project_id}", seq = chronological rank (no dates leave the database),
+        // known_class = final label, else latest prediction (only used as history for LATER activities)
+        'program_code', 'seq', 'month', 'known_class',
     ];
 
     public static function exportCode(Activity|int $activity): string
@@ -76,13 +80,22 @@ class MlExportService
     /**
      * Write activities.csv + comments.csv (+ manifest.json) into $dir and return a summary.
      */
-    public function write(string $dir, Collection $activities, bool $withLabels, array $manifest = []): array
+    public function write(string $dir, Collection $activities, bool $withLabels, array $manifest = [], ?array $targetIds = null): array
     {
         File::ensureDirectoryExists($dir, 0750);
         $rows = $this->activityRows($activities, $withLabels);
+        $columns = self::ACTIVITY_COLUMNS;
+        if ($targetIds !== null) {
+            // early-forecast input: is_target = 1 for the activities to forecast, 0 for their history rows
+            $columns[] = 'is_target';
+            foreach ($rows as &$row) {
+                $row['is_target'] = in_array(self::activityIdFromCode($row['activity_code']), $targetIds, true) ? 1 : 0;
+            }
+            unset($row);
+        }
 
         $actPath = $dir . DIRECTORY_SEPARATOR . 'activities.csv';
-        $this->writeCsv($actPath, self::ACTIVITY_COLUMNS, $rows);
+        $this->writeCsv($actPath, $columns, $rows);
 
         $comments = [];
         ActivityFeedback::query()
@@ -128,8 +141,11 @@ class MlExportService
      */
     public function activityRows(Collection $activities, bool $withLabels): array
     {
-        $activities->loadMissing(['evaluationSummary', 'label']);
+        $activities->loadMissing(['evaluationSummary', 'label', 'latestPrediction']);
         $ids = $activities->pluck('id');
+        // chronological rank by start date, then id (the order used for "earlier" activities)
+        $seq = $activities->sortBy(fn ($a) => [$a->start_date?->timestamp ?? 0, $a->id])->values()
+            ->mapWithKeys(fn ($a, $i) => [$a->id => $i + 1]);
 
         $participantCounts = \App\Models\ActivityParticipant::whereIn('activity_id', $ids)
             ->selectRaw('activity_id, COUNT(*) as n')->groupBy('activity_id')->pluck('n', 'activity_id');
@@ -175,6 +191,10 @@ class MlExportService
                 'mean_satisfaction' => $meanSatisfaction,
                 'effectiveness_class' => $withLabels ? ($activity->label?->final_class ?? '') : '',
                 'is_synthetic' => $activity->is_synthetic ? 1 : 0,
+                'program_code' => $activity->project_id ? 'P' . $activity->project_id : '',
+                'seq' => $seq[$activity->id],
+                'month' => $activity->start_date?->month,
+                'known_class' => $activity->label?->final_class ?? $activity->latestPrediction?->predicted_class ?? '',
             ];
         }
 

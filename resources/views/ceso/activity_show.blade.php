@@ -1,4 +1,4 @@
-@extends('layouts.ceso')
+@extends(auth()->user()->role === 'IT' ? 'layouts.it' : 'layouts.ceso')
 
 @section('title', $activity->title)
 
@@ -39,7 +39,15 @@
     <x-synthetic-banner :show="$activity->is_synthetic" />
 
     {{-- 4CESO decision support: ML classification of this activity (CESO only) --}}
-    @include('ceso.partials.prediction_card', ['prediction' => $prediction ?? null, 'finalLabel' => $finalLabel ?? null, 'activity' => $activity])
+    @if($blinded ?? false)
+        <div class="alert alert-secondary small" id="blinded-notice">
+            <i class="fas fa-eye-slash me-1"></i> <strong>Blinded during the pilot.</strong>
+            The early forecast and the effectiveness classification of this pilot activity are hidden until the pilot closes,
+            so that rubric ratings are made independently.
+        </div>
+    @else
+        @include('ceso.partials.prediction_card', ['prediction' => $prediction ?? null, 'finalLabel' => $finalLabel ?? null, 'activity' => $activity])
+    @endif
 
     <div class="card shadow-sm mb-4">
         <div class="card-body">

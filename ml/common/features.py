@@ -31,8 +31,26 @@ FORBIDDEN_FEATURES = {
     "objectives_achieved", "label_rater_1", "label_rater_2", "rater_score", "rater_scores", "total_score",
     "effectiveness_class", "final_class", "institution_code", "activity_code", "academic_year", "month",
     "year", "start_date", "end_date", "date", "program_title", "title", "user_id", "rater_id", "name",
-    "email", "is_synthetic",
+    "email", "is_synthetic", "program_code", "seq", "known_class", "is_target",
 }
+
+# ---------------------------------------------------------------------------------------------------------
+# Early forecast (pre-activity model, CLAUDE.md §23 A3): ONLY information available before the activity.
+# prev_* come only from EARLIER activities of the same program at the same institution.
+# ---------------------------------------------------------------------------------------------------------
+PRE_CATEGORICAL = ["program_type", "partner_community_type", "beneficiary_group", "previous_class"]
+PRE_NUMERIC = [
+    "log_target", "is_repeat", "n_prev_runs", "prev_attendance_rate", "prev_sentiment_mean",
+    "prev_rating_scaled", "prev_mean_attendance_rate", "month",
+]
+# Outcomes of the activity itself are unknown at registration: never inputs of the pre-activity model.
+POST_ACTIVITY_COLUMNS = {
+    "actual_participants", "evaluation_responses", "mean_rating", "mean_satisfaction", "attendance_count",
+    "attendance_rate", "log_participants", "response_rate", "rating_scaled", "satisfaction_scaled",
+    "sentiment_mean", "pct_positive", "pct_negative", "n_comments",
+}
+# the start month is known at registration, so it is allowed in the pre-activity feature set only
+PRE_FORBIDDEN_FEATURES = (FORBIDDEN_FEATURES - {"month"}) | POST_ACTIVITY_COLUMNS
 
 REQUIRED_ACTIVITY_COLUMNS = [
     "activity_code", "program_type", "partner_community_type", "beneficiary_group", "target_participants",
@@ -62,8 +80,13 @@ def feature_list(k):
     return g["numeric"] + g["categorical"]
 
 
-def assert_no_leakage(features):
-    bad = sorted(set(features) & FORBIDDEN_FEATURES)
+def pre_feature_list():
+    return list(PRE_NUMERIC) + list(PRE_CATEGORICAL)
+
+
+def assert_no_leakage(features, feature_set="full"):
+    forbidden = PRE_FORBIDDEN_FEATURES if feature_set == "pre" else FORBIDDEN_FEATURES
+    bad = sorted(set(features) & forbidden)
     if bad:
         raise ValueError(f"Leakage guard: forbidden columns used as features: {bad}")
 
@@ -144,8 +167,87 @@ def build_nlp(activity_codes, scored_comments, topic_model):
     return out
 
 
-def build_feature_table(activities, scored_comments, topic_model):
-    """Full feature table (rows = activities, columns = feature_list(k)), aligned with the activities order."""
+def _order_keys(a):
+    """Chronological order of activities: Laravel's `seq` (rank by start date, then id) when present,
+    else year/month from a source CSV with the row position as tie-breaker."""
+    pos = pd.Series(np.arange(len(a), dtype=float), index=a.index)
+    if "seq" in a.columns and pd.to_numeric(a["seq"], errors="coerce").notna().all():
+        return pd.to_numeric(a["seq"], errors="coerce").astype(float) * 1e6 + pos
+    year = pd.to_numeric(a["year"], errors="coerce").fillna(0) if "year" in a.columns else 0
+    month = pd.to_numeric(a["month"], errors="coerce").fillna(0) if "month" in a.columns else 0
+    return (year * 100 + month).astype(float) * 1e6 + pos
+
+
+def build_pre_features(activities, scored_comments=None):
+    """Pre-activity feature table for the early forecast (rows = activities, index = activity_code).
+
+    For each activity, prev_* and previous_class use only the activities of the same program
+    (program_code, else program_title) at the same institution that come strictly EARLIER in time.
+    A later activity therefore never changes an activity's features. Missing values stay NaN and are
+    median-imputed inside the model pipeline.
+    """
+    a = activities.copy().reset_index(drop=True)
+    a["activity_code"] = a["activity_code"].astype(str)
+
+    # outcome summaries of each activity: used only as HISTORY for later activities
+    attendance = _safe_ratio(a["actual_participants"], a["target_participants"])
+    rating = _scaled(a["mean_rating"], a["rating_scale_max"])
+    sentiment = pd.Series(np.nan, index=a.index)
+    if scored_comments is not None and len(scored_comments):
+        per_activity = scored_comments.groupby(scored_comments["activity_code"].astype(str))["compound"].mean()
+        sentiment = a["activity_code"].map(per_activity).astype(float)
+    known_col = "known_class" if "known_class" in a.columns else "effectiveness_class"
+    known = (a[known_col] if known_col in a.columns else pd.Series("", index=a.index)).astype(object).fillna("").astype(str).str.upper()
+    known = known.where(known.isin(CLASSES), "NONE")
+
+    program = a["program_code"] if "program_code" in a.columns else a.get("program_title", pd.Series("", index=a.index))
+    program = program.astype(object).fillna("").astype(str).str.strip()
+    institution = a.get("institution_code", pd.Series("", index=a.index)).astype(object).fillna("").astype(str)
+    # an activity without a program has no history
+    group = np.where(program != "", institution + "|" + program, "__single__|" + a["activity_code"])
+    order = _order_keys(a)
+
+    out = pd.DataFrame(index=a.index)
+    out["n_prev_runs"] = 0.0
+    out["prev_attendance_rate"] = np.nan
+    out["prev_sentiment_mean"] = np.nan
+    out["prev_rating_scaled"] = np.nan
+    out["prev_mean_attendance_rate"] = np.nan
+    out["previous_class"] = "NONE"
+    for _, idx in pd.Series(a.index, index=a.index).groupby(group):
+        ordered = sorted(idx.tolist(), key=lambda i: order[i])
+        for pos, i in enumerate(ordered):
+            earlier = [j for j in ordered[:pos] if order[j] < order[i]]
+            if not earlier:
+                continue
+            last = earlier[-1]
+            out.at[i, "n_prev_runs"] = float(len(earlier))
+            out.at[i, "prev_attendance_rate"] = attendance[last]
+            out.at[i, "prev_sentiment_mean"] = sentiment[last]
+            out.at[i, "prev_rating_scaled"] = rating[last]
+            out.at[i, "prev_mean_attendance_rate"] = attendance[earlier].mean()
+            out.at[i, "previous_class"] = known[last]
+
+    for col in ["program_type", "partner_community_type", "beneficiary_group"]:
+        out[col] = a[col].fillna("Unknown").replace("", "Unknown").astype(str)
+    out["is_repeat"] = (out["n_prev_runs"] > 0).astype(float)
+    out["log_target"] = np.log1p(pd.to_numeric(a["target_participants"], errors="coerce").clip(lower=0))
+    month = pd.to_numeric(a["month"], errors="coerce") if "month" in a.columns else pd.Series(np.nan, index=a.index)
+    out["month"] = month.where(month.between(1, 12))
+    out.index = pd.Index(a["activity_code"], name="activity_code")
+    cols = pre_feature_list()
+    assert_no_leakage(cols, "pre")
+    return out[cols]
+
+
+def build_feature_table(activities, scored_comments, topic_model, feature_set="full"):
+    """Feature table aligned with the activities order.
+
+    feature_set="full": classifier features (columns = feature_list(k)).
+    feature_set="pre":  early-forecast features (columns = pre_feature_list()); topic_model is not used.
+    """
+    if feature_set == "pre":
+        return build_pre_features(activities, scored_comments)
     structured = build_structured(activities)
     nlp = build_nlp(structured.index, scored_comments, topic_model)
     X = structured.join(nlp)

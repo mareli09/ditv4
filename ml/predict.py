@@ -2,6 +2,10 @@
 4CESO predictions with the active (deployed) model. CLAUDE.md §12.
 
   python ml/predict.py --model DIR --input DIR --out predictions.json [--expected-sha256 HEX] [--xai]
+                       [--task classify|forecast]
+
+--task forecast: early forecast for rows with is_target=1 (other rows are earlier runs of the same program);
+each prediction carries its pre-activity feature snapshot ("features").
 
 DIR (model) holds model.joblib + meta.json written by train.py. The artifact hash is verified before the
 pickle is loaded (joblib/pickle = code execution; never load files that train.py did not write).
@@ -67,12 +71,55 @@ def top_factors(pipeline, X, reference, classes_idx, n=3):
     return out
 
 
+def _json_value(v):
+    if v is None or (isinstance(v, float) and np.isnan(v)):
+        return None
+    if isinstance(v, (np.integer, int)):
+        return int(v)
+    if isinstance(v, (np.floating, float)):
+        return round(float(v), 6)
+    return str(v)
+
+
+def run_forecast(args, bundle, meta, activities, comments):
+    """Early forecast for the rows flagged is_target=1. The other rows are earlier activities of the same programs
+    (history only); build_pre_features uses strictly earlier activities, so later rows can never matter."""
+    result = {"model": {"algorithm": meta["algorithm"], "version": meta["version"], "run_id": meta.get("run_id"),
+                        "task": "forecast"}, "predictions": []}
+    targets = pd.to_numeric(activities.get("is_target", pd.Series(1, index=activities.index)), errors="coerce").fillna(0) == 1
+    if not targets.any():
+        return result
+    scored = score_comments(comments, SentimentAnalyzer()) if len(comments) else None
+    X_all = build_feature_table(activities, scored, None, feature_set="pre")
+    if list(X_all.columns) != list(meta["feature_list"]) or list(X_all.columns) != list(bundle["feature_list"]):
+        raise PredictError("Feature set mismatch between the forecast export and the trained forecast model "
+                           f"(expected {meta['feature_list']}, got {list(X_all.columns)}). Retrain the forecast model.")
+    X = X_all[targets.values]
+    pipe = bundle["pipeline"]
+    proba = pipe.predict_proba(X)
+    classes = list(pipe.classes_)
+    for i, code in enumerate(X.index):
+        k = int(proba[i].argmax())
+        result["predictions"].append({
+            "activity_code": str(code),
+            "predicted_class": classes[k],
+            "probabilities": {c: round(float(proba[i, classes.index(c)]), 4) for c in meta["classes"]},
+            "features": {c: _json_value(X.iloc[i][c]) for c in X.columns},
+        })
+    return result
+
+
 def run(args):
     bundle, meta = load_model(args.model, args.expected_sha256)
+    task = meta.get("task", "classify")
+    if task != args.task:
+        raise PredictError(f"The model at {args.model} is a '{task}' model, not a '{args.task}' model.")
     activities = pd.read_csv(os.path.join(args.input, "activities.csv"), keep_default_na=True, na_values=[""])
     com_path = os.path.join(args.input, "comments.csv")
     comments = (pd.read_csv(com_path, dtype={"comment": str}, keep_default_na=False) if os.path.exists(com_path)
                 else pd.DataFrame(columns=["activity_code", "comment"]))
+    if args.task == "forecast":
+        return run_forecast(args, bundle, meta, activities, comments)
     result = {"model": {"algorithm": meta["algorithm"], "version": meta["version"], "run_id": meta.get("run_id")},
               "predictions": []}
     if len(activities) == 0:
@@ -104,6 +151,7 @@ def main(argv=None):
     ap.add_argument("--out", required=True)
     ap.add_argument("--expected-sha256")
     ap.add_argument("--xai", action="store_true")
+    ap.add_argument("--task", choices=["classify", "forecast"], default="classify")
     args = ap.parse_args(argv)
     try:
         result = run(args)

@@ -93,20 +93,38 @@ Artisan::command('ml:export {run? : Existing run id} {--synthetic : Synthetic re
     return 0;
 })->purpose('Write the anonymized feature-input export');
 
-Artisan::command('ml:train {--synthetic : Train on the synthetic demonstration records} {--allow-mixed : Allow synthetic and real records in one run}', function (TrainingService $training) {
+Artisan::command('ml:train {--synthetic : Train on the synthetic demonstration records} {--allow-mixed : Allow synthetic and real records in one run} {--task=classify : classify (effectiveness classifier) or forecast (early forecast, pre-activity)}', function (TrainingService $training) {
     try {
-        $run = $training->createRun(null, (bool) $this->option('synthetic'), (bool) $this->option('allow-mixed'));
+        $run = $training->createRun(null, (bool) $this->option('synthetic'), (bool) $this->option('allow-mixed'), (string) $this->option('task'));
     } catch (\Throwable $e) {
         $this->error($e->getMessage());
         return 1;
     }
-    $this->info("Run {$run->id}: training (this can take several minutes)...");
+    $this->info("Run {$run->id} ({$run->task}): training (this can take several minutes)...");
     $run = $training->execute($run);
     if ($run->status !== 'succeeded') {
         $this->error('Training failed: ' . $run->error);
         return 1;
     }
     $r = $run->results;
+    if ($run->isForecast()) {
+        $fc = $r['forecast'];
+        $this->comment($fc['label']);
+        foreach ($fc['models'] as $i => $m) {
+            $this->line(sprintf('  %d. %-24s CV macro-F1 %.3f ± %.3f   holdout macro-F1 %.3f', $i + 1,
+                config('ml.algorithms.' . $m['algorithm']), $m['cv']['f1_macro'][0], $m['cv']['f1_macro'][1], $m['holdout']['f1_macro']));
+        }
+        foreach ($fc['baselines'] as $b) {
+            $this->line(sprintf('     baseline %-15s CV macro-F1 %.3f ± %.3f   holdout macro-F1 %.3f', $b['name'],
+                $b['cv']['f1_macro'][0], $b['cv']['f1_macro'][1], $b['holdout']['f1_macro']));
+        }
+        $this->info('Best: ' . config('ml.algorithms.' . $fc['selection']['best']) . ' (' . $fc['selection']['rule_applied'] . ')');
+        foreach ($r['warnings'] ?? [] as $w) {
+            $this->warn($w);
+        }
+        $this->line('Activate the forecast model on /it/ml before pilot activities are registered.');
+        return 0;
+    }
     foreach ($run->modelResults as $m) {
         $this->line(sprintf('  %d. %-24s CV macro-F1 %.3f ± %.3f   holdout macro-F1 %.3f', $m->rank, $m->algorithmName(),
             $m->cv_metrics['f1_macro'][0], $m->cv_metrics['f1_macro'][1], $m->holdout_metrics['f1_macro']));
@@ -147,6 +165,26 @@ Artisan::command('ml:cleanup', function (MlService $ml) {
 })->purpose('Delete ML exports older than ML_RETENTION_DAYS');
 
 Schedule::command('ml:cleanup')->daily();
+
+Artisan::command('ml:forecast-sweep', function (\App\Services\ForecastService $forecasts) {
+    // Safety net for §23 A3: lock forecasts the queue could not make, and record "missed" once an activity started.
+    $pending = \App\Models\Activity::withoutGlobalScopes()->pilot()
+        ->whereNotIn('id', \Illuminate\Support\Facades\DB::table('ml_forecasts')->select('activity_id'))->get();
+    $locked = $missed = $failed = 0;
+    foreach ($pending as $activity) {
+        try {
+            $forecast = $forecasts->lock($activity);
+            $forecast->isLocked() ? $locked++ : $missed++;
+        } catch (\Throwable $e) {
+            $failed++;
+            $this->warn("Activity {$activity->id}: " . $e->getMessage());
+        }
+    }
+    $this->info("Pilot activities without a forecast: {$pending->count()} — locked {$locked}, missed {$missed}, still pending {$failed}.");
+    return 0;
+})->purpose('Lock pending early forecasts; mark them missed once the activity has started');
+
+Schedule::command('ml:forecast-sweep')->everyFifteenMinutes()->withoutOverlapping();
 
 /*
 |--------------------------------------------------------------------------

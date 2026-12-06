@@ -25,11 +25,12 @@ class MlDashboardController extends Controller
     {
         Gate::authorize('ml.view');
 
-        $runs = MlRun::succeeded()->latest('finished_at')->get(['id', 'finished_at', 'uses_synthetic', 'n_samples', 'allow_mixed']);
+        $runs = MlRun::succeeded()->task('classify')->latest('finished_at')->get(['id', 'finished_at', 'uses_synthetic', 'n_samples', 'allow_mixed']);
         $runId = $request->filled('run') ? $request->input('run') : $runs->first()?->id;
-        $run = $runId ? MlRun::succeeded()->whereKey($runId)->firstOrFail() : null;
+        $run = $runId ? MlRun::succeeded()->task('classify')->whereKey($runId)->firstOrFail() : null;
 
-        $data = ['runs' => $runs, 'run' => $run, 'activeModel' => MlModel::active()];
+        $data = ['runs' => $runs, 'run' => $run, 'activeModel' => MlModel::active(),
+            'forecastRun' => MlRun::succeeded()->task('forecast')->latest('finished_at')->first()];
         if ($run) {
             $results = $run->results ?? [];
             $modelResults = $run->modelResults()->get();
@@ -60,6 +61,23 @@ class MlDashboardController extends Controller
             return response()->streamDownload(function () use ($run) {
                 echo json_encode($run->results, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
             }, "4ceso_results_{$short}.json", ['Content-Type' => 'application/json']);
+        }
+
+        if ($type === 'csv' && $run->isForecast()) {
+            $fc = $run->results['forecast'] ?? [];
+
+            return response()->streamDownload(function () use ($fc) {
+                $out = fopen('php://output', 'w');
+                fputcsv($out, ['model', 'is_baseline', 'cv_f1_macro_mean', 'cv_f1_macro_sd', 'cv_accuracy_mean',
+                    'cv_recall_low_mean', 'holdout_f1_macro', 'holdout_accuracy']);
+                foreach ([[$fc['models'] ?? [], 0, 'algorithm'], [$fc['baselines'] ?? [], 1, 'name']] as [$rows, $isBase, $key]) {
+                    foreach ($rows as $m) {
+                        fputcsv($out, [$m[$key], $isBase, $m['cv']['f1_macro'][0], $m['cv']['f1_macro'][1], $m['cv']['accuracy'][0],
+                            $m['cv']['recall_per_class']['LOW'][0] ?? null, $m['holdout']['f1_macro'], $m['holdout']['accuracy']]);
+                    }
+                }
+                fclose($out);
+            }, "4ceso_forecast_comparison_{$short}.csv", ['Content-Type' => 'text/csv']);
         }
 
         if ($type === 'csv') {
@@ -104,6 +122,10 @@ class MlDashboardController extends Controller
         $query = MlPrediction::query()->whereIn('ml_predictions.id', $latestIds)
             ->with(['activity:id,title,program_type,start_date,is_synthetic', 'activity.label', 'model:id,algorithm,ml_run_id']);
 
+        if (\App\Support\Blinding::hidesFor($request->user())) {
+            // pilot blinding: predictions of pilot activities stay hidden until the pilot closes
+            $query->whereHas('activity', fn ($q) => $q->notPilot());
+        }
         if (in_array($request->input('class'), config('ml.classes'), true)) {
             $query->where('predicted_class', $request->input('class'));
         }

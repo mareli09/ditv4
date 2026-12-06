@@ -8,7 +8,7 @@ class MlModel extends Model
 {
     protected $fillable = [
         'ml_run_id', 'algorithm', 'version', 'artifact_path', 'artifact_sha256', 'metadata',
-        'is_active', 'activated_by', 'activated_at',
+        'is_active', 'activated_by', 'activated_at', 'task',
     ];
 
     protected $casts = [
@@ -27,9 +27,15 @@ class MlModel extends Model
         return $this->hasMany(MlPrediction::class);
     }
 
-    public static function active(): ?self
+    /** The active model of a task: 'classify' (effectiveness classifier) or 'forecast' (early forecast, §23 A3). */
+    public static function active(string $task = 'classify'): ?self
     {
-        return static::where('is_active', true)->latest('activated_at')->first();
+        return static::where('task', $task)->where('is_active', true)->latest('activated_at')->first();
+    }
+
+    public function forecasts()
+    {
+        return $this->hasMany(MlForecast::class);
     }
 
     public function algorithmName(): string

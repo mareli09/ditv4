@@ -370,6 +370,8 @@
         </div>
     </div>
     @endif
+
+    @include('ceso.ml.partials.forecast')
 </div>
 @endsection
 

@@ -394,7 +394,12 @@ class OutreachImportService
     {
         return DB::transaction(function () {
             $activityIds = Activity::where('is_synthetic', true)->pluck('id');
-            $runs = MlRun::where('uses_synthetic', true)->get();
+            // runs whose model made locked pilot forecasts are kept with their artifacts (rule 8: the forecast
+            // record and the model that produced it stay verifiable)
+            $kept = MlRun::where('uses_synthetic', true)
+                ->whereHas('models', fn ($q) => $q->whereIn('id', DB::table('ml_forecasts')->whereNotNull('ml_model_id')->select('ml_model_id')))
+                ->pluck('id');
+            $runs = MlRun::where('uses_synthetic', true)->whereNotIn('id', $kept)->get();
             foreach ($runs as $run) {
                 File::deleteDirectory(app(MlService::class)->runDirectory($run->id));
                 File::deleteDirectory(app(MlService::class)->modelDirectory($run->id));
@@ -409,7 +414,8 @@ class OutreachImportService
             }
             $projects = Project::where('remarks', self::SYNTHETIC_PROJECT_REMARK)->whereDoesntHave('activities')->delete();
 
-            $result = ['activities' => $activityIds->count(), 'comments' => $nFeedback, 'projects' => $projects, 'runs' => $nRuns];
+            $result = ['activities' => $activityIds->count(), 'comments' => $nFeedback, 'projects' => $projects, 'runs' => $nRuns,
+                'runs_kept_for_forecasts' => $kept->count()];
             AuditLog::record('synthetic.purge', null, $result);
 
             return $result;

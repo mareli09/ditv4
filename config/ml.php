@@ -130,6 +130,7 @@ return [
     ],
 
     'disclaimer' => 'Decision support only. Final decisions remain with the CESO Outreach Coordinator and authorized users.',
+    'forecast_label' => 'Early forecast — exploratory, low confidence',
 
     'synthetic_banner' => 'Demonstration results — synthetic data, not real outreach records.',
 

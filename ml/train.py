@@ -2,7 +2,10 @@
 4CESO model training and comparison (CRISP-DM modeling + evaluation + deployment). CLAUDE.md §10-11.
 
   python ml/train.py --input DIR --out DIR --seed 42 [--synthetic] [--allow-mixed] [--run-id UUID]
-                     [--min-per-class 10] [--k 6] [--no-xai] [--quick]
+                     [--min-per-class 10] [--k 6] [--no-xai] [--quick] [--task classify|forecast]
+
+--task forecast trains the early forecast (pre-activity model, §23 A3) with the same protocol plus
+majority-class and stratified-random baselines; results go under "forecast" in results.json.
 
 DIR/activities.csv + DIR/comments.csv (+ optional DIR/manifest.json with rater_kappa) are written by Laravel.
 Writes OUT/results.json, OUT/model.joblib, OUT/meta.json. Exit code 0 on success, 2 when training is refused.
@@ -27,6 +30,7 @@ import pandas as pd
 import sklearn
 from scipy.stats import friedmanchisquare, wilcoxon
 from sklearn.base import clone
+from sklearn.dummy import DummyClassifier
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.inspection import permutation_importance
 from sklearn.metrics import (accuracy_score, confusion_matrix, f1_score, precision_recall_fscore_support,
@@ -38,8 +42,9 @@ from sklearn.neighbors import KNeighborsClassifier
 from sklearn.pipeline import Pipeline
 from sklearn.svm import SVC
 
-from common.features import (CLASSES, assert_no_leakage, build_feature_table, feature_groups, feature_list,
-                             make_preprocessor, missing_report, score_comments)
+from common.features import (CLASSES, PRE_CATEGORICAL, PRE_NUMERIC, assert_no_leakage, build_feature_table,
+                             feature_groups, feature_list, make_preprocessor, missing_report, pre_feature_list,
+                             score_comments)
 from common.nlp import LEXICON_VERSION, SentimentAnalyzer, TopicModel
 
 warnings.filterwarnings("ignore", category=UserWarning)
@@ -251,16 +256,8 @@ def why_lower(models, stats, chosen, ranking):
     return out
 
 
-def run(args):
-    t_start = time.time()
-    seed = args.seed
-    np.random.seed(seed)
-    activities, comments, manifest, dataset_sha = load_inputs(args.input)
-    k = int(manifest.get("k", args.k))
-    enable_xai = bool(manifest.get("enable_xai", not args.no_xai)) and not args.no_xai
-    warnings_out = []
-
-    # 1. Load, check for mixed synthetic/real data and the class minimum
+def check_labeled(activities, args, warnings_out):
+    """Step 1: labeled rows only; refuse mixed synthetic/real data (unless --allow-mixed) and tiny classes."""
     activities["effectiveness_class"] = activities.get("effectiveness_class", pd.Series(dtype=str))
     activities["effectiveness_class"] = activities["effectiveness_class"].fillna("").astype(str).str.upper()
     labeled = activities[activities["effectiveness_class"].isin(CLASSES)].reset_index(drop=True)
@@ -280,36 +277,17 @@ def run(args):
         detail = ", ".join(f"{c} has {n}" for c, n in short.items())
         raise Refused(f"Training refused: too few labeled activities per class ({detail}; minimum "
                       f"{args.min_per_class} per class). Label more activities in the Labeling module.")
-    log(f"Loaded {len(labeled)} labeled activities {dist}, {len(comments)} comments, synthetic={uses_synthetic}")
+    return labeled, uses_synthetic, dist
 
-    labeled["activity_code"] = labeled["activity_code"].astype(str)
-    y = labeled["effectiveness_class"].reset_index(drop=True)
 
-    # 2. Stratified 80/20 split (holdout touched only in step 6)
-    idx_tr, idx_ho = train_test_split(np.arange(len(labeled)), test_size=0.2, stratify=y, random_state=seed)
-    codes_tr = set(labeled.loc[idx_tr, "activity_code"])
-
-    # 3. NLP: sentiment per comment; topics fitted on TRAINING comments only
-    analyzer = SentimentAnalyzer()
-    scored = score_comments(comments, analyzer) if len(comments) else score_comments(
-        pd.DataFrame({"activity_code": [], "comment": []}), analyzer)
-    topic_model = TopicModel(k=k, seed=seed).fit(scored.loc[scored["activity_code"].isin(codes_tr), "comment"].tolist())
-    if not topic_model.fitted:
-        warnings_out.append("Topic model could not be fitted (too few comments); topic features are zero.")
-    X_all = build_feature_table(labeled, scored, topic_model).reset_index(drop=True)
-    features = feature_list(k)
-    assert_no_leakage(features)
-    X_tr, X_ho = X_all.iloc[idx_tr].reset_index(drop=True), X_all.iloc[idx_ho].reset_index(drop=True)
-    y_tr, y_ho = y.iloc[idx_tr].reset_index(drop=True), y.iloc[idx_ho].reset_index(drop=True)
-    groups = feature_groups(k)
-    num, cat = groups["combined"]["numeric"], groups["combined"]["categorical"]
-
-    # 4. Nested CV model comparison on the 80%
-    n_splits, n_repeats = (3, 1) if args.quick else (5, 5)
+def compare_models(X_tr, y_tr, X_ho, y_ho, num, cat, seed, quick, warnings_out):
+    """Steps 4-6 of CLAUDE.md §10: nested repeated stratified CV of the four algorithms on the training set,
+    Friedman + Holm-corrected Wilcoxon on the fold macro-F1 vectors, and one holdout evaluation each."""
+    n_splits, n_repeats = (3, 1) if quick else (5, 5)
     outer = RepeatedStratifiedKFold(n_splits=n_splits, n_repeats=n_repeats, random_state=seed)
     splits = list(outer.split(X_tr, y_tr))
     inner = StratifiedKFold(n_splits=3, shuffle=True, random_state=seed)
-    algos = algorithms(seed, args.quick)
+    algos = algorithms(seed, quick)
     models = {}
     fitted_holdout = {}
     for algo, (estimator, grid) in algos.items():
@@ -389,6 +367,48 @@ def run(args):
             pairwise.append({"a": top_f1, "b": a, "p": p_raw, "p_holm": p_adj})
     stats = {"friedman": friedman, "pairwise": pairwise,
              "note": "CV folds are not fully independent, so p-values are indicative."}
+
+    return models, fitted_holdout, stats, splits, algos, (n_splits, n_repeats)
+
+
+def run(args):
+    t_start = time.time()
+    seed = args.seed
+    np.random.seed(seed)
+    activities, comments, manifest, dataset_sha = load_inputs(args.input)
+    k = int(manifest.get("k", args.k))
+    enable_xai = bool(manifest.get("enable_xai", not args.no_xai)) and not args.no_xai
+    warnings_out = []
+
+    # 1. Load, check for mixed synthetic/real data and the class minimum
+    labeled, uses_synthetic, dist = check_labeled(activities, args, warnings_out)
+    log(f"Loaded {len(labeled)} labeled activities {dist}, {len(comments)} comments, synthetic={uses_synthetic}")
+
+    labeled["activity_code"] = labeled["activity_code"].astype(str)
+    y = labeled["effectiveness_class"].reset_index(drop=True)
+
+    # 2. Stratified 80/20 split (holdout touched only in step 6)
+    idx_tr, idx_ho = train_test_split(np.arange(len(labeled)), test_size=0.2, stratify=y, random_state=seed)
+    codes_tr = set(labeled.loc[idx_tr, "activity_code"])
+
+    # 3. NLP: sentiment per comment; topics fitted on TRAINING comments only
+    analyzer = SentimentAnalyzer()
+    scored = score_comments(comments, analyzer) if len(comments) else score_comments(
+        pd.DataFrame({"activity_code": [], "comment": []}), analyzer)
+    topic_model = TopicModel(k=k, seed=seed).fit(scored.loc[scored["activity_code"].isin(codes_tr), "comment"].tolist())
+    if not topic_model.fitted:
+        warnings_out.append("Topic model could not be fitted (too few comments); topic features are zero.")
+    X_all = build_feature_table(labeled, scored, topic_model).reset_index(drop=True)
+    features = feature_list(k)
+    assert_no_leakage(features)
+    X_tr, X_ho = X_all.iloc[idx_tr].reset_index(drop=True), X_all.iloc[idx_ho].reset_index(drop=True)
+    y_tr, y_ho = y.iloc[idx_tr].reset_index(drop=True), y.iloc[idx_ho].reset_index(drop=True)
+    groups = feature_groups(k)
+    num, cat = groups["combined"]["numeric"], groups["combined"]["categorical"]
+
+    # 4-6. Nested CV comparison, statistical tests and the holdout test (shared with the early forecast)
+    models, fitted_holdout, stats, splits, algos, (n_splits, n_repeats) = compare_models(
+        X_tr, y_tr, X_ho, y_ho, num, cat, seed, args.quick, warnings_out)
 
     chosen, rule, ranking, significant, top, runner, p_pair = select_best(models, stats, len(splits))
     best_gs = fitted_holdout[chosen]
@@ -504,6 +524,133 @@ def run(args):
     return results
 
 
+FORECAST_LABEL = "Early forecast — exploratory, low confidence"
+
+
+def baseline_results(X_tr, y_tr, X_ho, y_ho, splits, seed):
+    """Majority-class and stratified-random baselines (DummyClassifier), same folds and holdout as the models."""
+    out = []
+    for name, strategy in (("majority", "most_frequent"), ("stratified_random", "stratified")):
+        folds = []
+        for tr, te in splits:
+            clf = DummyClassifier(strategy=strategy, random_state=seed).fit(X_tr.iloc[tr], y_tr.iloc[tr])
+            folds.append(fold_metrics(y_tr.iloc[te], clf.predict(X_tr.iloc[te])))
+        cv = {key: mean_sd([f[key] for f in folds]) for key in ("accuracy", "precision_macro", "recall_macro", "f1_macro")}
+        cv["recall_per_class"] = {c: mean_sd([f["recall_per_class"][c] for f in folds]) for c in CLASSES}
+        cv["fold_f1"] = [round(float(f["f1_macro"]), 4) for f in folds]
+        clf = DummyClassifier(strategy=strategy, random_state=seed).fit(X_tr, y_tr)
+        pred = clf.predict(X_ho)
+        p, r, f, s = precision_recall_fscore_support(y_ho, pred, labels=CLASSES, zero_division=0)
+        out.append({
+            "name": name, "strategy": strategy,
+            "description": ("always predicts the most frequent class" if strategy == "most_frequent"
+                            else "predicts at random in proportion to the training class distribution"),
+            "cv": cv,
+            "holdout": {
+                "accuracy": round(float(accuracy_score(y_ho, pred)), 4),
+                "precision_macro": round(float(precision_score(y_ho, pred, labels=CLASSES, average="macro", zero_division=0)), 4),
+                "recall_macro": round(float(recall_score(y_ho, pred, labels=CLASSES, average="macro", zero_division=0)), 4),
+                "f1_macro": round(float(f1_score(y_ho, pred, labels=CLASSES, average="macro", zero_division=0)), 4),
+                "per_class": {c: {"precision": round(float(p[i]), 4), "recall": round(float(r[i]), 4),
+                                  "f1": round(float(f[i]), 4), "support": int(s[i])} for i, c in enumerate(CLASSES)},
+                "confusion_matrix": confusion_matrix(y_ho, pred, labels=CLASSES).tolist(),
+            },
+        })
+    return out
+
+
+def run_forecast(args):
+    """Early forecast (pre-activity model, CLAUDE.md §23 A3): the §10 protocol on pre-activity features only,
+    plus majority-class and stratified-random baselines. Results go under "forecast" in results.json."""
+    t_start = time.time()
+    seed = args.seed
+    np.random.seed(seed)
+    activities, comments, manifest, dataset_sha = load_inputs(args.input)
+    warnings_out = []
+    labeled, uses_synthetic, dist = check_labeled(activities, args, warnings_out)
+    log(f"Early forecast: {len(labeled)} labeled activities {dist}, synthetic={uses_synthetic}")
+    labeled["activity_code"] = labeled["activity_code"].astype(str)
+    y = labeled["effectiveness_class"].reset_index(drop=True)
+
+    # history features from earlier activities only; the comments give the previous run's sentiment
+    scored = score_comments(comments, SentimentAnalyzer()) if len(comments) else None
+    X_all = build_feature_table(labeled, scored, None, feature_set="pre").reset_index(drop=True)
+    features = pre_feature_list()
+    assert_no_leakage(features, "pre")
+    num, cat = list(PRE_NUMERIC), list(PRE_CATEGORICAL)
+
+    idx_tr, idx_ho = train_test_split(np.arange(len(labeled)), test_size=0.2, stratify=y, random_state=seed)
+    X_tr, X_ho = X_all.iloc[idx_tr].reset_index(drop=True), X_all.iloc[idx_ho].reset_index(drop=True)
+    y_tr, y_ho = y.iloc[idx_tr].reset_index(drop=True), y.iloc[idx_ho].reset_index(drop=True)
+
+    models, fitted_holdout, stats, splits, algos, (n_splits, n_repeats) = compare_models(
+        X_tr, y_tr, X_ho, y_ho, num, cat, seed, args.quick, warnings_out)
+    baselines = baseline_results(X_tr, y_tr, X_ho, y_ho, splits, seed)
+    chosen, rule, ranking, significant, top, runner, p_pair = select_best(models, stats, len(splits))
+    reasons = selection_reasons(models, stats, chosen, rule, top, runner, p_pair, len(splits), [])
+    majority = next(b for b in baselines if b["name"] == "majority")
+    chance = next(b for b in baselines if b["name"] == "stratified_random")
+    gain = models[chosen]["holdout"]["f1_macro"] - majority["holdout"]["f1_macro"]
+    reasons.append(f"Compared with the always-{y_tr.mode().iloc[0]} baseline (holdout macro-F1 "
+                   f"{majority['holdout']['f1_macro']:.2f}), the early forecast changes macro-F1 by {gain:+.2f}.")
+    chance_gap = models[chosen]["cv"]["f1_macro"][0] - chance["cv"]["f1_macro"][0]
+    reasons.append(f"Compared with the stratified-random baseline (chance level for this class mix, CV macro-F1 "
+                   f"{chance['cv']['f1_macro'][0]:.2f}), the difference is {chance_gap:+.2f}.")
+    if gain < 0.05 or chance_gap < 0.05:
+        warnings_out.append(f"The early forecast is close to a baseline (majority {gain:+.2f}, stratified random "
+                            f"{chance_gap:+.2f} macro-F1): information available before an activity predicts its "
+                            "effectiveness only weakly. Treat the forecast as exploratory only.")
+    others = why_lower(models, stats, chosen, ranking)
+    log(f"Selected {NAMES[chosen]} (rule: {rule}); baseline majority holdout macro-F1 {majority['holdout']['f1_macro']:.3f}")
+
+    # deployment artifact: refit the best pipeline on 100% of labeled data
+    os.makedirs(args.out, exist_ok=True)
+    best_estimator, _ = algos[chosen]
+    final = make_pipeline(best_estimator, num, cat).set_params(**fitted_holdout[chosen].best_params_).fit(X_all, y)
+    reference = {c: (float(X_all[c].median()) if c in num else str(X_all[c].mode().iloc[0])) for c in features}
+    model_path = os.path.join(args.out, "model.joblib")
+    joblib.dump({"task": "forecast", "pipeline": final, "feature_list": features, "numeric": num, "categorical": cat,
+                 "classes": CLASSES, "reference": reference, "algorithm": chosen}, model_path)
+    meta = {
+        "task": "forecast", "algorithm": chosen, "version": MODEL_VERSION + "-forecast", "classes": CLASSES,
+        "feature_list": features, "feature_set": "pre", "sklearn_version": sklearn.__version__,
+        "dataset_sha256": dataset_sha, "trained_at": datetime.now(timezone.utc).isoformat(), "seed": seed,
+        "lexicon_version": LEXICON_VERSION, "best_params": models[chosen]["best_params"],
+        "artifact_sha256": sha256_file(model_path), "run_id": args.run_id, "uses_synthetic": uses_synthetic,
+    }
+    with open(os.path.join(args.out, "meta.json"), "w", encoding="utf-8") as fh:
+        json.dump(to_jsonable(meta), fh, indent=2)
+
+    results = {
+        "task": "forecast", "run_id": args.run_id, "seed": seed, "uses_synthetic": uses_synthetic,
+        "allow_mixed": bool(args.allow_mixed), "quick": bool(args.quick), "sklearn_version": sklearn.__version__,
+        "lexicon_version": LEXICON_VERSION, "dataset_sha256": dataset_sha,
+        "data": {
+            "n": int(len(labeled)), "n_train": int(len(idx_tr)), "n_holdout": int(len(idx_ho)),
+            "class_distribution": dist, "rater_kappa": manifest.get("rater_kappa"),
+            "missing": {c: int(X_all[c].isna().sum()) for c in features}, "feature_list": features,
+            "with_history": int((X_all["n_prev_runs"] > 0).sum()),
+        },
+        "cv_protocol": {"outer": f"RepeatedStratifiedKFold(n_splits={n_splits}, n_repeats={n_repeats})",
+                        "inner": "StratifiedKFold(3) GridSearchCV scoring=f1_macro", "n_folds": len(splits)},
+        "forecast": {
+            "label": FORECAST_LABEL,
+            "feature_list": features,
+            "models": [models[a] for a in ranking],
+            "baselines": baselines,
+            "stats": stats,
+            "selection": {"best": chosen, "rule_applied": rule, "reasons": reasons, "ranking": ranking,
+                          "others": others, "significant": bool(significant)},
+        },
+        "warnings": warnings_out,
+        "elapsed_seconds": round(time.time() - t_start, 1),
+    }
+    with open(os.path.join(args.out, "results.json"), "w", encoding="utf-8") as fh:
+        json.dump(to_jsonable(results), fh, indent=2, ensure_ascii=False)
+    log(f"Done in {results['elapsed_seconds']} s. Early forecast best: {NAMES[chosen]}")
+    return results
+
+
 def parse_args(argv=None):
     ap = argparse.ArgumentParser(description="4CESO model training and comparison")
     ap.add_argument("--input", required=True)
@@ -516,6 +663,8 @@ def parse_args(argv=None):
     ap.add_argument("--k", type=int, default=6)
     ap.add_argument("--no-xai", action="store_true")
     ap.add_argument("--quick", action="store_true", help="tiny CV protocol for automated tests only")
+    ap.add_argument("--task", choices=["classify", "forecast"], default="classify",
+                    help="classify = effectiveness classifier (default); forecast = early forecast (pre-activity)")
     return ap.parse_args(argv)
 
 
@@ -525,7 +674,7 @@ def main(argv=None):
         sys.stderr.reconfigure(encoding="utf-8")
     args = parse_args(argv)
     try:
-        run(args)
+        run_forecast(args) if args.task == "forecast" else run(args)
     except Refused as exc:
         print(str(exc), file=sys.stderr)
         return 2

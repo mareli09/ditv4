@@ -12,7 +12,7 @@ class MlRun extends Model
     protected $fillable = [
         'status', 'triggered_by', 'uses_synthetic', 'allow_mixed', 'n_samples', 'class_distribution',
         'rater_kappa', 'dataset_sha256', 'feature_list', 'params', 'results', 'log', 'error',
-        'started_at', 'finished_at',
+        'started_at', 'finished_at', 'task',
     ];
 
     protected $casts = [
@@ -50,6 +50,17 @@ class MlRun extends Model
     public function scopeSucceeded($query)
     {
         return $query->where('status', 'succeeded');
+    }
+
+    /** 'classify' = effectiveness classifier runs; 'forecast' = early-forecast runs (§23 A3). */
+    public function scopeTask($query, string $task)
+    {
+        return $query->where('task', $task);
+    }
+
+    public function isForecast(): bool
+    {
+        return $this->task === 'forecast';
     }
 
     /** Directory (relative to storage/app) holding this run's input export and outputs. */

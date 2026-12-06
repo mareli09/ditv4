@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Support\Blinding;
 use App\Models\Activity;
 use App\Models\ActivityLabel;
 use App\Models\MlModel;
@@ -51,9 +52,7 @@ class InsightService
             return $this->activityClasses;
         }
         $labels = ActivityLabel::pluck('final_class', 'activity_id');
-        $predictions = DB::table('ml_predictions as p')
-            ->whereIn('p.id', DB::table('ml_predictions')->selectRaw('MAX(id)')->groupBy('activity_id'))
-            ->pluck('p.predicted_class', 'p.activity_id');
+        $predictions = $this->latestPredictions()->pluck('p.predicted_class', 'p.activity_id');
         $ids = $labels->keys()->merge($predictions->keys())->unique();
 
         $rows = collect();
@@ -243,7 +242,7 @@ class InsightService
         if ($needLabels > 0) {
             $steps[] = sprintf('%d completed activities need labels (Labeling queue).', $needLabels);
         }
-        $lastRun = MlRun::succeeded()->latest('finished_at')->first();
+        $lastRun = MlRun::succeeded()->task('classify')->latest('finished_at')->first();
         $newLabels = $lastRun ? ActivityLabel::where('updated_at', '>', $lastRun->finished_at)->count() : ActivityLabel::count();
         if ($newLabels > 0) {
             $steps[] = sprintf('%d new labels since the last training — retrain recommended (IT).', $newLabels);
@@ -291,13 +290,27 @@ class InsightService
         return $rows->sortByDesc('date')->values();
     }
 
+    /**
+     * Latest prediction per activity. While pilot blinding is on, predictions of pilot activities are left out for
+     * users who are not exempt (CLAUDE.md §23.1).
+     */
+    private function latestPredictions()
+    {
+        $query = DB::table('ml_predictions as p')
+            ->whereIn('p.id', DB::table('ml_predictions')->selectRaw('MAX(id)')->groupBy('activity_id'));
+        if (Blinding::hidesFor(auth()->user())) {
+            $query->whereNotIn('p.activity_id', DB::table('activities')->where('data_source', 'pilot')->select('id'));
+        }
+
+        return $query;
+    }
+
     public function charts(): array
     {
         $classes = config('ml.classes');
         $labels = ActivityLabel::selectRaw('final_class, COUNT(*) as n')->groupBy('final_class')->pluck('n', 'final_class');
-        $latestPredictions = DB::table('ml_predictions')
-            ->whereIn('id', DB::table('ml_predictions')->selectRaw('MAX(id)')->groupBy('activity_id'))
-            ->selectRaw('predicted_class, COUNT(*) as n')->groupBy('predicted_class')->pluck('n', 'predicted_class');
+        $latestPredictions = $this->latestPredictions()
+            ->selectRaw('p.predicted_class, COUNT(*) as n')->groupBy('p.predicted_class')->pluck('n', 'predicted_class');
 
         // participation trend: participants and attendance rate by month (last 24 months with data)
         $participation = DB::table('activities as a')

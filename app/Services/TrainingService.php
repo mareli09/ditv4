@@ -27,14 +27,19 @@ class TrainingService
 
     /**
      * Create a queued run. $synthetic: true = synthetic records only, false = real only.
+     * $task: 'classify' (effectiveness classifier) or 'forecast' (early forecast, §23 A3).
      */
-    public function createRun(?User $user, bool $synthetic, bool $allowMixed = false): MlRun
+    public function createRun(?User $user, bool $synthetic, bool $allowMixed = false, string $task = 'classify'): MlRun
     {
         if ($synthetic && !config('ml.allow_synthetic')) {
             throw new RuntimeException('Synthetic data is disabled (ML_ALLOW_SYNTHETIC=false).');
         }
+        if (!in_array($task, ['classify', 'forecast'], true)) {
+            throw new RuntimeException("Unknown training task: {$task}");
+        }
         $run = MlRun::create([
             'status' => 'queued',
+            'task' => $task,
             'triggered_by' => $user?->id,
             'uses_synthetic' => $synthetic,
             'allow_mixed' => $allowMixed,
@@ -44,9 +49,10 @@ class TrainingService
                 'min_labels_per_class' => config('ml.min_labels_per_class'),
                 'enable_xai' => config('ml.enable_xai'),
                 'data' => $allowMixed ? 'mixed' : ($synthetic ? 'synthetic' : 'real'),
+                'task' => $task,
             ],
         ]);
-        AuditLog::record('ml.train.queued', $run, ['data' => $run->params['data']]);
+        AuditLog::record('ml.train.queued', $run, ['data' => $run->params['data'], 'task' => $task]);
 
         return $run;
     }
@@ -85,6 +91,9 @@ class TrainingService
             if (!config('ml.enable_xai')) {
                 $args[] = '--no-xai';
             }
+            if ($run->isForecast()) {
+                array_push($args, '--task', 'forecast');
+            }
 
             $result = $this->ml->run('train.py', $args);
             $run->update(['log' => MlService::combinedLog($result)]);
@@ -98,9 +107,10 @@ class TrainingService
             if (!is_array($results)) {
                 throw new RuntimeException('train.py did not write a readable results.json');
             }
-            $this->import($run, $results, $outDir);
+            $run->isForecast() ? $this->importForecast($run, $results, $outDir) : $this->import($run, $results, $outDir);
             $run->update(['status' => 'succeeded', 'finished_at' => now()]);
-            AuditLog::record('ml.train.succeeded', $run, ['best' => $results['selection']['best'] ?? null]);
+            AuditLog::record('ml.train.succeeded', $run, ['task' => $run->task,
+                'best' => $results['selection']['best'] ?? $results['forecast']['selection']['best'] ?? null]);
         } catch (\Throwable $e) {
             $run->update(['status' => 'failed', 'error' => $e->getMessage(), 'finished_at' => now()]);
             AuditLog::record('ml.train.failed', $run, ['error' => mb_substr($e->getMessage(), 0, 500)]);
@@ -161,21 +171,52 @@ class TrainingService
                 }
             }
 
-            $modelPath = $outDir . DIRECTORY_SEPARATOR . 'model.joblib';
-            $metaPath = $outDir . DIRECTORY_SEPARATOR . 'meta.json';
-            if (File::exists($modelPath) && File::exists($metaPath)) {
-                $meta = json_decode(File::get($metaPath), true) ?: [];
-                MlModel::create([
-                    'ml_run_id' => $run->id,
-                    'algorithm' => $meta['algorithm'] ?? ($selection['best'] ?? 'unknown'),
-                    'version' => $meta['version'] ?? '1',
-                    'artifact_path' => 'ml/models/' . $run->id,
-                    'artifact_sha256' => hash_file('sha256', $modelPath),
-                    'metadata' => $meta,
-                    'is_active' => false,
-                ]);
-            }
+            $this->registerModel($run, $outDir, $selection['best'] ?? 'unknown', 'classify');
         });
+    }
+
+    /**
+     * Import an early-forecast run (results.json with a "forecast" section, §23 A3). The four models and the two
+     * baselines stay in results.json; the deployed artifact becomes an ml_models row with task = forecast.
+     */
+    public function importForecast(MlRun $run, array $results, string $outDir): void
+    {
+        if (($results['task'] ?? null) !== 'forecast' || empty($results['forecast']['models'])) {
+            throw new RuntimeException('results.json is not an early-forecast result.');
+        }
+        DB::transaction(function () use ($run, $results, $outDir) {
+            $run->update([
+                'results' => $results,
+                'n_samples' => $results['data']['n'] ?? $run->n_samples,
+                'class_distribution' => $results['data']['class_distribution'] ?? $run->class_distribution,
+                'feature_list' => $results['forecast']['feature_list'] ?? null,
+                'uses_synthetic' => (bool) ($results['uses_synthetic'] ?? $run->uses_synthetic),
+            ]);
+            $this->registerModel($run, $outDir, $results['forecast']['selection']['best'] ?? 'unknown', 'forecast');
+        });
+    }
+
+    private function registerModel(MlRun $run, string $outDir, string $best, string $task): void
+    {
+        $modelPath = $outDir . DIRECTORY_SEPARATOR . 'model.joblib';
+        $metaPath = $outDir . DIRECTORY_SEPARATOR . 'meta.json';
+        if (!File::exists($modelPath) || !File::exists($metaPath)) {
+            return;
+        }
+        $meta = json_decode(File::get($metaPath), true) ?: [];
+        if (($meta['task'] ?? 'classify') !== $task) {
+            throw new RuntimeException("meta.json describes a '" . ($meta['task'] ?? 'classify') . "' model, expected '{$task}'.");
+        }
+        MlModel::create([
+            'ml_run_id' => $run->id,
+            'task' => $task,
+            'algorithm' => $meta['algorithm'] ?? $best,
+            'version' => $meta['version'] ?? '1',
+            'artifact_path' => 'ml/models/' . $run->id,
+            'artifact_sha256' => hash_file('sha256', $modelPath),
+            'metadata' => $meta,
+            'is_active' => false,
+        ]);
     }
 
     public function activate(MlModel $model, User $user): void
@@ -188,7 +229,8 @@ class TrainingService
             throw new RuntimeException('Model artifact integrity check failed (SHA-256 mismatch).');
         }
         DB::transaction(function () use ($model, $user) {
-            MlModel::where('is_active', true)->update(['is_active' => false]);
+            // one active model per task (classify | forecast)
+            MlModel::where('task', $model->task)->where('is_active', true)->update(['is_active' => false]);
             $model->update(['is_active' => true, 'activated_by' => $user->id, 'activated_at' => now()]);
         });
         AuditLog::record('ml.model.activate', $model, ['algorithm' => $model->algorithm, 'run' => $model->ml_run_id]);
@@ -198,6 +240,9 @@ class TrainingService
     {
         if ($run->models()->where('is_active', true)->exists()) {
             throw new RuntimeException('This run holds the active model. Activate another model first.');
+        }
+        if (\App\Models\MlForecast::withoutGlobalScopes()->whereIn('ml_model_id', $run->models()->pluck('id'))->exists()) {
+            throw new RuntimeException('This run made locked early forecasts; it is kept for the pilot record (forecasts are immutable).');
         }
         File::deleteDirectory($this->ml->runDirectory($run->id));
         File::deleteDirectory($this->ml->modelDirectory($run->id));

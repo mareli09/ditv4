@@ -8,6 +8,9 @@ use App\Models\ActivityFeedback;
 use App\Models\User;
 use App\Models\Project;
 use App\Models\AuditLog;
+use App\Models\MlForecast;
+use App\Support\Blinding;
+use App\Jobs\CreateForecastJob;
 use App\Models\PartnerInstitution;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -371,7 +374,10 @@ class CESOActivityController extends Controller
 
     public function analyzeFeedback(Activity $activity)
     {
-        self::authorizeView();
+        // IT may open the detail page to see pilot forecasts (§23 A3); the list pages stay CESO/Researcher
+        abort_unless(in_array(auth()->user()->role, ['CESO', 'Researcher', 'IT'], true), 403);
+
+        $blinded = Blinding::hides(auth()->user(), $activity);
 
         // Lexicon-based sentiment stored by the NLP pipeline (php artisan ml:analyze-feedback)
         $feedbackWithRatings = $activity->feedback()->with('sentiment')->get();
@@ -423,8 +429,10 @@ class CESOActivityController extends Controller
             'analysis' => $analysis,
             'insights' => $insights,
             'averageRating' => !empty($ratings) ? round(array_sum($ratings) / count($ratings), 2) : null,
-            // 4CESO decision support (CESO only)
-            'prediction' => $activity->latestPrediction()->with('model.run')->first(),
+            // 4CESO decision support; pilot forecasts/predictions are blinded (§23.1)
+            'prediction' => $blinded ? null : $activity->latestPrediction()->with('model.run')->first(),
+            'forecast' => $blinded || !$activity->isPilot() ? null : MlForecast::where('activity_id', $activity->id)->with('model')->first(),
+            'blinded' => $blinded,
             'finalLabel' => $activity->label,
         ]);
     }
@@ -727,8 +735,9 @@ class CESOActivityController extends Controller
         }
     }
 
-    /** Hook for the early forecast (A3). */
+    /** Lock the early forecast right after registration (§23 A3); retried with backoff when Python is down. */
     private function afterPilotRegistration(Activity $activity): void
     {
+        CreateForecastJob::dispatch($activity->id);
     }
 }
