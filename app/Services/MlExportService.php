@@ -165,8 +165,11 @@ class MlExportService
                 $meanRating = $summary->mean_rating;
                 $meanSatisfaction = $summary->mean_satisfaction;
             } else {
-                // system-native: participants, feedback count and mean rating (scale 1-5)
-                $actual = (int) ($participantCounts[$activity->id] ?? 0);
+                // system-native: participants (the coordinator's attendance count overrides the participant table,
+                // §23 A6), eligible feedback count and mean rating (scale 1-5)
+                $actual = $activity->attendance_count !== null
+                    ? (int) $activity->attendance_count
+                    : (int) ($participantCounts[$activity->id] ?? 0);
                 $stats = $feedbackStats->get($activity->id);
                 $responses = $stats ? (int) $stats->n : 0;
                 $scale = 5;

@@ -11,6 +11,21 @@
         <div class="alert alert-success">{{ session('success') }}</div>
     @endif
 
+    @if($attendanceDue->isNotEmpty())
+        @php($overdue = $attendanceDue->filter->attendanceOverdue())
+        <div class="alert {{ $overdue->isNotEmpty() ? 'alert-danger' : 'alert-warning' }}" id="attendance-reminder">
+            <strong><i class="fas fa-users me-1"></i> Attendance to enter:</strong>
+            {{ $attendanceDue->count() }} {{ str('activity')->plural($attendanceDue->count()) }}
+            @if($overdue->isNotEmpty()) ({{ $overdue->count() }} overdue — more than {{ config('ml.attendance_due_days') }} days after the activity)@endif.
+            <ul class="mb-0 mt-1">
+                @foreach($attendanceDue as $a)
+                    <li><a href="{{ route('ceso.activities.show', $a) }}#pilot-attendance">{{ $a->title }}</a>
+                        — ended {{ $a->lastDay()?->format('M d, Y') }}{{ $a->attendanceOverdue() ? ' · overdue' : ' · due ' . $a->attendanceDueAt()?->format('M d') }}</li>
+                @endforeach
+            </ul>
+        </div>
+    @endif
+
     <div class="row g-3 mb-4">
         @foreach(['total' => 'Activities registered', 'upcoming' => 'Upcoming', 'completed' => 'Completed', 'feedback' => 'Feedback received'] as $key => $label)
             <div class="col-6 col-lg-3">

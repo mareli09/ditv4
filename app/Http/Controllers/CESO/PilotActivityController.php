@@ -99,6 +99,26 @@ class PilotActivityController extends Controller
             ->with('success', $rows->count() . ' paper ' . str('form')->plural($rows->count()) . ' encoded.');
     }
 
+    /** A6: actual number of participants, entered by the coordinator after the activity (corrections allowed, audited). */
+    public function attendance(Request $request, Activity $activity)
+    {
+        $this->ensurePilot($activity);
+        if (!$activity->attendanceOpen()) {
+            throw ValidationException::withMessages(['attendance_count' => 'Attendance can be entered from the last day of the activity.']);
+        }
+        $data = $request->validate(['attendance_count' => 'required|integer|min:0|max:100000']);
+
+        $previous = $activity->attendance_count;
+        $activity->forceFill([
+            'attendance_count' => (int) $data['attendance_count'],
+            'attendance_entered_at' => now(),
+            'attendance_entered_by' => $request->user()->id,
+        ])->save();
+        AuditLog::record('pilot.attendance', $activity, ['previous' => $previous, 'attendance_count' => (int) $data['attendance_count']]);
+
+        return back()->with('success', 'Attendance saved: ' . number_format((int) $data['attendance_count']) . ' participants.');
+    }
+
     private function ensurePilot(Activity $activity): void
     {
         abort_unless($activity->isPilot(), 404, 'Paper-form encoding is for pilot activities.');

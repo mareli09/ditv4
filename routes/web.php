@@ -279,6 +279,8 @@ Route::middleware(['auth'])->group(function () {
             ->name('ceso.activities.paper-feedback');
         Route::post('/ceso/activities/{activity}/paper-feedback', [\App\Http\Controllers\CESO\PilotActivityController::class, 'paperStore'])
             ->name('ceso.activities.paper-feedback.store');
+        Route::post('/ceso/activities/{activity}/attendance', [\App\Http\Controllers\CESO\PilotActivityController::class, 'attendance'])
+            ->name('ceso.activities.attendance');
     });
 
     // CESO projects (outreach programs). CESO only; partner coordinators see their own institution's programs.

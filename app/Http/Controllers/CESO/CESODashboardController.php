@@ -73,6 +73,9 @@ class CESODashboardController extends Controller
                 'feedback' => ActivityFeedback::count(),
             ],
             'activities' => $activities->take(10),
+            // §23 A6 reminder: pilot activities whose last day has come and that still have no attendance count
+            'attendanceDue' => $activities->filter(fn ($a) => $a->isPilot() && $a->attendance_count === null && $a->attendanceOpen())
+                ->sortBy(fn ($a) => $a->lastDay())->values(),
         ]);
     }
 

@@ -30,6 +30,32 @@
             @endif
         </div>
 
+        <div class="border rounded p-3 mb-3 {{ $activity->attendanceOverdue() ? 'border-danger' : '' }}" id="pilot-attendance">
+            <div class="fw-bold mb-1"><i class="fas fa-users me-1"></i> Attendance</div>
+            @if($activity->attendance_count !== null)
+                <p class="mb-2">Actual participants: <strong>{{ number_format($activity->attendance_count) }}</strong>
+                    @if($activity->target_participants) (target {{ number_format($activity->target_participants) }}) @endif
+                    <span class="text-muted">· entered {{ $activity->attendance_entered_at?->format('M d, Y H:i') }}{{ $activity->attendanceEnteredBy ? ' by ' . $activity->attendanceEnteredBy->name : '' }}</span></p>
+            @elseif($activity->attendanceOverdue())
+                <p class="mb-2 text-danger"><strong>Overdue:</strong> enter the actual number of participants (due {{ $activity->attendanceDueAt()?->format('M d, Y') }}).</p>
+            @else
+                <p class="mb-2 text-muted">Enter the actual number of participants within {{ config('ml.attendance_due_days') }} days after the activity
+                    (due {{ $activity->attendanceDueAt()?->format('M d, Y') }}).</p>
+            @endif
+            @if(auth()->user()->role === 'CESO' && $activity->attendanceOpen())
+                <form method="POST" action="{{ route('ceso.activities.attendance', $activity) }}" class="d-flex gap-2 align-items-center flex-wrap">
+                    @csrf
+                    <label for="attendance_count" class="mb-0">Actual participants</label>
+                    <input type="number" min="0" max="100000" name="attendance_count" id="attendance_count" class="form-control form-control-sm" style="width:120px"
+                           value="{{ old('attendance_count', $activity->attendance_count) }}" required>
+                    <button class="btn btn-sm btn-primary">{{ $activity->attendance_count === null ? 'Save attendance' : 'Correct attendance' }}</button>
+                </form>
+                @error('attendance_count')<div class="text-danger mt-1">{{ $message }}</div>@enderror
+            @elseif(!$activity->attendanceOpen())
+                <p class="mb-0 text-muted">Available from the last day of the activity.</p>
+            @endif
+        </div>
+
         @unless($blinded ?? true)
             <div class="border rounded p-3" id="early-forecast">
                 <div class="fw-bold mb-1"><i class="fas fa-lock me-1"></i> Early forecast <span class="badge bg-warning text-dark ms-1">exploratory, low confidence</span></div>

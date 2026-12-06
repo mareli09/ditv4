@@ -124,6 +124,32 @@ class Activity extends Model
         return $this->end_date ?? $this->start_date;
     }
 
+    /** A6: attendance can be entered from the activity's last day on. */
+    public function attendanceOpen(): bool
+    {
+        $last = $this->lastDay();
+
+        return $last !== null && $last->copy()->startOfDay()->lte(now());
+    }
+
+    /** A6: attendance is due ML_ATTENDANCE_DUE_DAYS (default 3) after the last day. */
+    public function attendanceDueAt(): ?\Illuminate\Support\Carbon
+    {
+        $last = $this->lastDay();
+
+        return $last ? $last->copy()->endOfDay()->addDays((int) config('ml.attendance_due_days')) : null;
+    }
+
+    public function attendanceOverdue(): bool
+    {
+        return $this->attendance_count === null && ($due = $this->attendanceDueAt()) !== null && now()->gt($due);
+    }
+
+    public function attendanceEnteredBy()
+    {
+        return $this->belongsTo(User::class, 'attendance_entered_by');
+    }
+
     public function scopePilot($query)
     {
         return $query->where('data_source', 'pilot');
