@@ -15,6 +15,17 @@ Design rules (so the ML demo is honest, not circular):
 - Class mix is deliberately imbalanced (~High 45%, Moderate 35%, Low 20%).
 
 Usage:  python ml/generate_synthetic.py --n 520 --seed 42 --out ml/data
+
+Sensitivity options (CLAUDE.md §23 B4). The DEFAULTS reproduce the shipped seed-42 files byte-for-byte
+(pytest compares SHA-256):
+  --comment-signal on|off   off = NULL-SIGNAL control: comment polarity (and therefore the negative topics)
+                            no longer depends on activity quality. Each activity's comments use an independent
+                            latent value (same spread as quality) from a separate random stream. The activities
+                            file is identical to the "on" output for the same seed, with the same number of
+                            comments per activity; only the comment texts change.
+  --label-noise <m>         multiplies the simulated raters' noise (default 1.0). Labels and rater agreement get
+                            noisier as m grows. Because previous_class is the previous run's final label (and it
+                            nudges the next run's quality), later activities of a program also change.
 """
 import argparse, csv, os, random
 import numpy as np
@@ -63,21 +74,28 @@ def make_comment(rng, q):
         t2 = rng.choice(list(TOPICS)); txt += " " + rng.choice(TOPICS[t2]["pos" if rng.random() < p_pos else "neg"])
     return txt, topic, pol
 
-def rubric_score(q, objectives, rng):
+def rubric_score(q, objectives, rng, label_noise=1.0):
     """Simulated expert: judges mainly evidence of outcomes (objectives) and overall quality."""
     obj_pts = {"Fully": 1.0, "Partly": 0.0, "Not": -1.2}[objectives]
-    return 0.65 * q + 0.45 * obj_pts + rng.normal(0, 0.28)
+    return 0.65 * q + 0.45 * obj_pts + rng.normal(0, 0.28 * label_noise)
 
 def to_class(s):
     return "HIGH" if s >= 0.22 else ("MODERATE" if s >= -0.62 else "LOW")
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--n", type=int, default=520); ap.add_argument("--seed", type=int, default=42)
-    ap.add_argument("--out", default="ml/data")
-    a = ap.parse_args()
+NULL_STREAM_OFFSET = 7919   # separate random stream for the null-signal comments
+
+
+def generate(n=520, seed=42, comment_signal="on", label_noise=1.0):
+    """Returns (activities, comments) as lists of dicts. Defaults = the shipped demonstration data."""
+    if comment_signal not in ("on", "off"):
+        raise ValueError("comment_signal must be 'on' or 'off'")
+    if not label_noise > 0:
+        raise ValueError("label_noise must be > 0")
+    a = argparse.Namespace(n=n, seed=seed)
     rng = random.Random(a.seed); nrng = np.random.default_rng(a.seed)
-    os.makedirs(a.out, exist_ok=True)
+    # null-signal control: comments come from their own streams, so the activity stream is unchanged
+    null_rng = random.Random(a.seed + NULL_STREAM_OFFSET)
+    null_nrng = np.random.default_rng(a.seed + NULL_STREAM_OFFSET)
 
     activities, comments, ratings = [], [], []
     program_runs = {}   # (school, program title) -> last class, for repeat/previous_class
@@ -102,7 +120,7 @@ def main():
         mean_rating = rating(); mean_sat = rating(0.02)
         objectives = "Fully" if q + nrng.normal(0, 0.6) > 0.2 else ("Partly" if q + nrng.normal(0, 0.6) > -0.7 else "Not")
         # two simulated raters
-        r1 = to_class(rubric_score(q, objectives, nrng)); r2 = to_class(rubric_score(q, objectives, nrng))
+        r1 = to_class(rubric_score(q, objectives, nrng, label_noise)); r2 = to_class(rubric_score(q, objectives, nrng, label_noise))
         final = r1 if r1 == r2 else to_class(0.65 * q + 0.45 * {"Fully": 1, "Partly": 0, "Not": -1.2}[objectives])
         aid = f"{school}-{year}-{i+1:04d}"
         activities.append(dict(activity_code=aid, institution_code=school, college=rng.choice(COLLEGES),
@@ -114,14 +132,35 @@ def main():
             previous_class=prev or "", objectives_achieved=objectives, label_rater_1=r1, label_rater_2=r2,
             effectiveness_class=final, is_synthetic=1))
         program_runs[key] = final
+        null_q = null_nrng.normal(0, 0.8) if comment_signal == "off" else None
         for _ in range(max(2, round(n_resp * rng.uniform(0.3, 0.7)))):
             txt, topic, pol = make_comment(rng, q)
+            if null_q is not None:
+                # null-signal: the standard comment above is drawn and discarded so that the activity stream
+                # stays aligned (identical activities file); the comment kept is unrelated to quality q
+                txt, topic, pol = make_comment(null_rng, null_q)
             comments.append(dict(activity_code=aid, comment=txt, generator_topic=topic, generator_polarity=pol, is_synthetic=1))
+    return activities, comments
+
+
+def write_csv(out, activities, comments):
+    os.makedirs(out, exist_ok=True)
 
     def write(name, rows):
-        with open(os.path.join(a.out, name), "w", newline="", encoding="utf-8") as f:
+        with open(os.path.join(out, name), "w", newline="", encoding="utf-8") as f:
             w = csv.DictWriter(f, fieldnames=list(rows[0])); w.writeheader(); w.writerows(rows)
     write("synthetic_activities.csv", activities); write("synthetic_comments.csv", comments)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--n", type=int, default=520); ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--out", default="ml/data")
+    ap.add_argument("--comment-signal", choices=["on", "off"], default="on")
+    ap.add_argument("--label-noise", type=float, default=1.0)
+    a = ap.parse_args()
+    activities, comments = generate(a.n, a.seed, a.comment_signal, a.label_noise)
+    write_csv(a.out, activities, comments)
     from collections import Counter
     print("activities", len(activities), "comments", len(comments), Counter(r["effectiveness_class"] for r in activities))
 

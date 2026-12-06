@@ -371,6 +371,8 @@
     </div>
     @endif
 
+    @include('ceso.ml.partials.sensitivity')
+
     @include('ceso.ml.partials.forecast')
 </div>
 @endsection

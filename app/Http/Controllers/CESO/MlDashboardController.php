@@ -30,7 +30,8 @@ class MlDashboardController extends Controller
         $run = $runId ? MlRun::succeeded()->task('classify')->whereKey($runId)->firstOrFail() : null;
 
         $data = ['runs' => $runs, 'run' => $run, 'activeModel' => MlModel::active(),
-            'forecastRun' => MlRun::succeeded()->task('forecast')->latest('finished_at')->first()];
+            'forecastRun' => MlRun::succeeded()->task('forecast')->latest('finished_at')->first(),
+            'sensitivity' => app(\App\Services\SensitivityService::class)->latest()];
         if ($run) {
             $results = $run->results ?? [];
             $modelResults = $run->modelResults()->get();
@@ -44,6 +45,38 @@ class MlDashboardController extends Controller
         }
 
         return view('ceso.ml.index', $data);
+    }
+
+    /**
+     * Sensitivity analysis (§23 B4): the latest sensitivity.json, or the per-condition table as CSV.
+     */
+    public function sensitivityDownload(Request $request, \App\Services\SensitivityService $sensitivity)
+    {
+        Gate::authorize('ml.view');
+        $data = $sensitivity->latest();
+        abort_if($data === null, 404);
+        $type = $request->input('type', 'json');
+        AuditLog::record('ml.download', null, ['type' => 'sensitivity_' . $type]);
+
+        if ($type === 'csv') {
+            return response()->streamDownload(function () use ($data) {
+                $out = fopen('php://output', 'w');
+                fputcsv($out, ['condition', 'model', 'feature_set', 'f1_macro_mean', 'f1_macro_sd', 'chance_mean', 'n_seeds']);
+                foreach ($data['conditions'] as $c) {
+                    foreach ($data['algorithms'] as $algo) {
+                        foreach (array_merge($data['feature_sets'], $data['diagnostic_feature_sets'] ?? []) as $fs) {
+                            [$m, $sd] = $data['results'][$c['key']][$algo][$fs];
+                            fputcsv($out, [$c['key'], $algo, $fs, $m, $sd, $data['chance'][$c['key']][0] ?? null, count($data['seeds'])]);
+                        }
+                    }
+                }
+                fclose($out);
+            }, '4ceso_sensitivity.csv', ['Content-Type' => 'text/csv']);
+        }
+
+        return response()->streamDownload(function () use ($data) {
+            echo json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
+        }, '4ceso_sensitivity.json', ['Content-Type' => 'application/json']);
     }
 
     /**

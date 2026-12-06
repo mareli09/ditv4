@@ -18,6 +18,9 @@ return [
 
     'timeout' => (int) env('ML_TIMEOUT', 900),
 
+    // §23 B4 sensitivity analysis (5 seeds x 4 conditions): runs from the command line, not the queue
+    'sensitivity_timeout' => (int) env('ML_SENSITIVITY_TIMEOUT', 3600),
+
     'institution_code' => env('ML_INSTITUTION_CODE', 'SCH-A'),
 
     'allow_synthetic' => filter_var(env('ML_ALLOW_SYNTHETIC', false), FILTER_VALIDATE_BOOLEAN),

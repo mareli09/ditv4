@@ -411,6 +411,8 @@ Route::middleware(['auth', 'host', 'role:CESO,IT,Researcher'])->group(function (
         ->name('ceso.ml.index');
     Route::get('/ceso/ml/runs/{run}/download', [\App\Http\Controllers\CESO\MlDashboardController::class, 'download'])
         ->name('ceso.ml.download');
+    Route::get('/ceso/ml/sensitivity/download', [\App\Http\Controllers\CESO\MlDashboardController::class, 'sensitivityDownload'])
+        ->name('ceso.ml.sensitivity.download');
 });
 
 Route::middleware(['auth', 'host', 'role:CESO,Researcher'])->group(function () {

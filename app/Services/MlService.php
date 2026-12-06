@@ -15,7 +15,7 @@ use RuntimeException;
  */
 class MlService
 {
-    public const SCRIPTS = ['healthcheck.py', 'nlp_analyze.py', 'train.py', 'predict.py', 'qr.py'];
+    public const SCRIPTS = ['healthcheck.py', 'nlp_analyze.py', 'train.py', 'predict.py', 'qr.py', 'sensitivity.py'];
 
     public function pythonBinary(): string
     {

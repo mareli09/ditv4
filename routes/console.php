@@ -186,6 +186,41 @@ Artisan::command('ml:forecast-sweep', function (\App\Services\ForecastService $f
 
 Schedule::command('ml:forecast-sweep')->everyFifteenMinutes()->withoutOverlapping();
 
+Artisan::command('ml:sensitivity {--seeds=42-46 : Seeds, e.g. 42-46 or 42,43} {--quick : Tiny protocol for testing the setup (not for reporting)}',
+    function (\App\Services\SensitivityService $sensitivity) {
+        // CLAUDE.md §23 B4: null-signal and label-noise controls on the synthetic generator
+        $main = $sensitivity->parameterRun();
+        $this->info('Sensitivity analysis: seeds ' . $this->option('seeds') . ' × 4 conditions × RF and SVM (10–30 minutes)...');
+        $this->line($main ? 'Hyperparameters from synthetic classifier run ' . $main->id . '.'
+            : 'No synthetic classifier run yet: default hyperparameters are used (run ml:train --synthetic first for reported results).');
+        try {
+            $r = $sensitivity->run(['seeds' => (string) $this->option('seeds'), 'quick' => (bool) $this->option('quick')]);
+        } catch (\Throwable $e) {
+            $this->error($e->getMessage());
+            return 1;
+        }
+        $names = config('ml.algorithms');
+        $rows = [];
+        foreach ($r['conditions'] as $c) {
+            foreach ($r['algorithms'] as $algo) {
+                $res = $r['results'][$c['key']][$algo];
+                $rows[] = [$c['label'], $names[$algo] ?? $algo,
+                    ...array_map(fn ($fs) => sprintf('%.3f ± %.3f', $res[$fs][0], $res[$fs][1]), $r['feature_sets']),
+                    sprintf('%.3f', $r['chance'][$c['key']][0])];
+            }
+        }
+        $this->table(['Condition', 'Model', 'Structured only', 'NLP only', 'Combined', 'Chance'], $rows);
+        foreach ($r['readings'] as $line) {
+            $this->line('• ' . $line);
+        }
+        foreach ($r['warnings'] ?? [] as $w) {
+            $this->warn($w);
+        }
+        $this->comment(config('ml.synthetic_banner'));
+        $this->line('Written to ' . $sensitivity->latestPath() . ' (ML Results, section 18).');
+        return 0;
+    })->purpose('Null-signal and label-noise sensitivity analysis on synthetic data (CLAUDE.md §23 B4)');
+
 Artisan::command('ml:test-report', function (\App\Services\TestReportService $reports) {
     // CLAUDE.md §23 B6: the manuscript reports these pass/fail counts, not test counts alone.
     $this->info('Running PHPUnit and pytest (several minutes)...');
