@@ -258,6 +258,11 @@ body {
             <i class="fas fa-building-columns"></i> Partner Institutions
         </a>
 
+        <a href="{{ route('research.pilot') }}"
+           class="{{ request()->routeIs('research.pilot') ? 'active' : '' }}">
+            <i class="fas fa-route"></i> Pilot Tracker
+        </a>
+
         <a href="{{ route('ceso.ml.index') }}"
            class="{{ request()->routeIs('ceso.ml.index') ? 'active' : '' }}">
             <i class="fas fa-chart-column"></i> ML Results

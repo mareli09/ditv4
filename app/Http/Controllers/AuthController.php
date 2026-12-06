@@ -62,7 +62,7 @@ class AuthController extends Controller
             }
 
             if ($user->role === 'Researcher') {
-                return redirect()->route('ceso.ml.index');
+                return redirect()->route('research.pilot');
             }
 
             if ($user->role === 'Community') {

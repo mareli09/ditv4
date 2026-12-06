@@ -143,10 +143,10 @@ class PartnerScopingTest extends TestCase
         $this->assertFalse($model->fresh()->is_active);
     }
 
-    public function test_researcher_login_redirects_to_ml_results(): void
+    public function test_researcher_login_redirects_to_the_pilot_tracker(): void
     {
         $this->userWithRole('Researcher', ['email' => 'r@example.com', 'password' => 'secret-pass-1']);
-        $this->post('/login', ['email' => 'r@example.com', 'password' => 'secret-pass-1'])->assertRedirect(route('ceso.ml.index'));
+        $this->post('/login', ['email' => 'r@example.com', 'password' => 'secret-pass-1'])->assertRedirect(route('research.pilot'));
     }
 
     public function test_it_manages_partner_institutions_and_accounts_with_audit_log(): void

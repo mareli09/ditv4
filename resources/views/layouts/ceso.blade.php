@@ -262,6 +262,11 @@
                 <i class="fas fa-chart-line"></i> Dashboard
             </a>
             @endif
+            @if($isResearcherNav || $isPartnerNav)
+            <a href="{{ route('research.pilot') }}" class="{{ request()->routeIs('research.pilot') ? 'active' : '' }}">
+                <i class="fas fa-route"></i> Pilot Tracker
+            </a>
+            @endif
             <a href="{{ route('ceso.activities.index') }}"
                 class="{{ request()->routeIs('ceso.activities.*') ? 'active' : '' }}">
                 <i class="fas fa-calendar-alt"></i> Activities

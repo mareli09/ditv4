@@ -398,6 +398,13 @@ Route::middleware(['auth'])->group(function () {
 // ------------------------------------------------------------------
 // 4CESO machine-learning decision support
 // ------------------------------------------------------------------
+// Pilot tracker (§23 A8): Researcher + host IT see all institutions; partner coordinators their own row only
+Route::middleware(['auth', 'role:Researcher,IT,CESO'])->group(function () {
+    Route::get('/research/pilot', [\App\Http\Controllers\Research\PilotTrackerController::class, 'index'])
+        ->name('research.pilot');
+});
+
+// ------------------------------------------------------------------
 // ML results: host users only (partner-institution users never see ML pages, §23.1); Researcher views
 Route::middleware(['auth', 'host', 'role:CESO,IT,Researcher'])->group(function () {
     Route::get('/ceso/ml', [\App\Http\Controllers\CESO\MlDashboardController::class, 'index'])
