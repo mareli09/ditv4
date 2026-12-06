@@ -5,6 +5,7 @@ namespace App\Http\Controllers\CESO;
 use App\Http\Controllers\Controller;
 use App\Models\Activity;
 use App\Models\ActivityLabelRating;
+use App\Models\User;
 use App\Services\LabelingService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -27,8 +28,11 @@ class LabelingController extends Controller
 
         $ratingCounts = DB::table('activity_label_ratings')->selectRaw('activity_id')->groupBy('activity_id')->havingRaw('COUNT(*) >= 2');
 
-        // Queue: completed, no final label, fewer than two ratings, not yet rated by me
+        // Queue: completed, no final label, fewer than two ratings, not yet rated by me. Pilot activities are rated
+        // only by raters of their own institution (§23 A7): partner raters see only theirs (Activity scope), host
+        // raters never see pilot activities.
         $queue = Activity::completed()
+            ->when(!$user->isPartner(), fn ($q) => $q->notPilot())
             ->whereDoesntHave('label')
             ->whereNotIn('id', $ratingCounts)
             ->whereDoesntHave('labelRatings', fn ($q) => $q->where('rater_id', $user->id))
@@ -36,6 +40,7 @@ class LabelingController extends Controller
             ->orderByDesc('start_date');
 
         $disagreements = Activity::whereDoesntHave('label')
+            ->when(!$user->isPartner(), fn ($q) => $q->notPilot())
             ->whereIn('id', $ratingCounts)
             ->with(['labelRatings.rater:id,name'])
             ->orderByDesc('start_date');
@@ -64,6 +69,7 @@ class LabelingController extends Controller
     {
         Gate::authorize('ml.label');
         $user = $request->user();
+        $this->ensureSameInstitution($user, $activity);
         $ratings = $activity->labelRatings()->with('rater:id,name')->orderBy('created_at')->orderBy('id')->get();
         $mine = $ratings->firstWhere('rater_id', $user->id);
         $bothSubmitted = $ratings->count() >= 2;
@@ -77,6 +83,7 @@ class LabelingController extends Controller
             'canRate' => $mine !== null || $ratings->count() < 2,
             'feedbackCount' => $activity->feedback()->count(),
             'avgRating' => $activity->feedback()->avg('rating'),
+            'ratingDue' => $activity->isPilot() ? $activity->ratingDueAt() : null,
         ]);
     }
 
@@ -90,6 +97,7 @@ class LabelingController extends Controller
         $validated = $request->validate($rules);
 
         $user = $request->user();
+        $this->ensureSameInstitution($user, $activity);
         $existing = $activity->labelRatings()->count();
         $isMine = $activity->labelRatings()->where('rater_id', $user->id)->exists();
         if (!$isMine && $existing >= 2) {
@@ -119,6 +127,7 @@ class LabelingController extends Controller
     public function consensus(Request $request, Activity $activity)
     {
         Gate::authorize('ml.label');
+        $this->ensureSameInstitution($request->user(), $activity);
         $validated = $request->validate(['final_class' => 'required|in:HIGH,MODERATE,LOW']);
         $ratings = $activity->labelRatings()->take(2)->get();
         if ($ratings->count() < 2 || $ratings[0]->class === $ratings[1]->class) {
@@ -128,5 +137,18 @@ class LabelingController extends Controller
 
         return redirect()->route('ceso.labeling.index', ['tab' => 'disagreements'])
             ->with('success', "Consensus label recorded: {$validated['final_class']}.");
+    }
+
+    /**
+     * §23 A7: a pilot activity is rated (and its consensus recorded) only by users of the same partner institution,
+     * so its two raters are always different users of that institution.
+     */
+    private function ensureSameInstitution(User $user, Activity $activity): void
+    {
+        if ($activity->isPilot()) {
+            abort_unless($user->partner_institution_id !== null
+                && (int) $user->partner_institution_id === (int) $activity->partner_institution_id, 403,
+                'Pilot activities are rated by the two raters of their own institution.');
+        }
     }
 }

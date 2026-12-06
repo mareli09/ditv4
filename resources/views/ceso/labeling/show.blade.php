@@ -9,6 +9,13 @@
 
     @if($errors->any())<div class="alert alert-danger">@foreach($errors->all() as $e)<div>{{ $e }}</div>@endforeach</div>@endif
     <x-synthetic-banner :show="$activity->is_synthetic" />
+    @if($activity->isPilot())
+        <div class="alert alert-info small" id="pilot-rating-notice">
+            <strong>Pilot activity · {{ $activity->institution_code }}.</strong> Rate it independently from the activity
+            report and documents. The other rater's scores, the early forecast and the system's prediction stay hidden.
+            @if($ratingDue) Ratings are due by {{ $ratingDue->format('M d, Y') }}.@endif
+        </div>
+    @endif
 
     <div class="row g-3">
         {{-- Evidence: documents, objectives, narrative — no ML prediction (avoids anchoring) --}}
@@ -24,7 +31,7 @@
                         <dt class="col-sm-5">Conducted by</dt><dd class="col-sm-7">{{ $activity->conducted_by ?? '—' }}</dd>
                         <dt class="col-sm-5">Objectives achieved</dt><dd class="col-sm-7">{{ $activity->objectives_achieved ?? 'Not recorded' }}</dd>
                         <dt class="col-sm-5">Participants (actual / target)</dt>
-                        <dd class="col-sm-7">{{ $activity->evaluationSummary?->actual_participants ?? $activity->participants()->count() }} / {{ $activity->target_participants ?? '—' }}</dd>
+                        <dd class="col-sm-7">{{ $activity->evaluationSummary?->actual_participants ?? $activity->attendance_count ?? $activity->participants()->count() }} / {{ $activity->target_participants ?? '—' }}</dd>
                         <dt class="col-sm-5">Evaluations</dt>
                         <dd class="col-sm-7">
                             @if($activity->evaluationSummary)

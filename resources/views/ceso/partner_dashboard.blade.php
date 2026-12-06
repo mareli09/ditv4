@@ -26,6 +26,21 @@
         </div>
     @endif
 
+    @if($ratingDue->isNotEmpty())
+        @php($lateRatings = $ratingDue->filter(fn ($a) => now()->gt($a->ratingDueAt())))
+        <div class="alert {{ $lateRatings->isNotEmpty() ? 'alert-danger' : 'alert-warning' }}" id="rating-reminder">
+            <strong><i class="fas fa-clipboard-check me-1"></i> Rubric ratings to do:</strong>
+            {{ $ratingDue->count() }} {{ str('activity')->plural($ratingDue->count()) }}
+            @if($lateRatings->isNotEmpty()) ({{ $lateRatings->count() }} overdue — more than {{ config('ml.rating_due_days') }} days after the activity)@endif.
+            <ul class="mb-0 mt-1">
+                @foreach($ratingDue as $a)
+                    <li><a href="{{ route('ceso.labeling.show', $a) }}">{{ $a->title }}</a>
+                        — ended {{ $a->lastDay()?->format('M d, Y') }}{{ now()->gt($a->ratingDueAt()) ? ' · overdue' : ' · due ' . $a->ratingDueAt()?->format('M d') }}</li>
+                @endforeach
+            </ul>
+        </div>
+    @endif
+
     <div class="row g-3 mb-4">
         @foreach(['total' => 'Activities registered', 'upcoming' => 'Upcoming', 'completed' => 'Completed', 'feedback' => 'Feedback received'] as $key => $label)
             <div class="col-6 col-lg-3">

@@ -76,6 +76,11 @@ class CESODashboardController extends Controller
             // §23 A6 reminder: pilot activities whose last day has come and that still have no attendance count
             'attendanceDue' => $activities->filter(fn ($a) => $a->isPilot() && $a->attendance_count === null && $a->attendanceOpen())
                 ->sortBy(fn ($a) => $a->lastDay())->values(),
+            // §23 A7 reminder: completed pilot activities this rater has not rated yet (no final label, < 2 ratings)
+            'ratingDue' => Activity::completed()->pilot()->whereDoesntHave('label')
+                ->whereDoesntHave('labelRatings', fn ($q) => $q->where('rater_id', $user->id))
+                ->has('labelRatings', '<', 2)
+                ->orderBy('end_date')->get(),
         ]);
     }
 

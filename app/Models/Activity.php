@@ -145,6 +145,14 @@ class Activity extends Model
         return $this->attendance_count === null && ($due = $this->attendanceDueAt()) !== null && now()->gt($due);
     }
 
+    /** A7: both rubric ratings are due ML_RATING_DUE_DAYS (default 7) after the last day. */
+    public function ratingDueAt(): ?\Illuminate\Support\Carbon
+    {
+        $last = $this->lastDay();
+
+        return $last ? $last->copy()->endOfDay()->addDays((int) config('ml.rating_due_days')) : null;
+    }
+
     public function attendanceEnteredBy()
     {
         return $this->belongsTo(User::class, 'attendance_entered_by');
