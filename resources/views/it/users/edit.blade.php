@@ -81,6 +81,7 @@
                         <option value="Faculty" {{ old('role', $user->role) === 'Faculty' ? 'selected' : '' }}>Faculty</option>
                         <option value="Student" {{ old('role', $user->role) === 'Student' ? 'selected' : '' }}>Student</option>
                         <option value="Community" {{ old('role', $user->role) === 'Community' ? 'selected' : '' }}>Community</option>
+                        <option value="Researcher" {{ old('role', $user->role) === 'Researcher' ? 'selected' : '' }}>Researcher (view-only, pilot reports)</option>
                     </select>
                     @error('role')
                         <div class="invalid-feedback d-block">{{ $message }}</div>

@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use App\Models\Scopes\ThroughActivityScope;
 use Illuminate\Database\Eloquent\Model;
 
 class ActivityEvaluationSummary extends Model
@@ -18,6 +19,12 @@ class ActivityEvaluationSummary extends Model
         'mean_rating' => 'float',
         'mean_satisfaction' => 'float',
     ];
+
+    protected static function booted(): void
+    {
+        // partner users see only rows of their institution's activities (CLAUDE.md rule 10)
+        static::addGlobalScope(new ThroughActivityScope());
+    }
 
     public function activity()
     {

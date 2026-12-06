@@ -253,6 +253,11 @@ body {
             <i class="fas fa-brain"></i> ML Management
         </a>
 
+        <a href="{{ route('it.partners.index') }}"
+           class="{{ request()->routeIs('it.partners.*') ? 'active' : '' }}">
+            <i class="fas fa-building-columns"></i> Partner Institutions
+        </a>
+
         <a href="{{ route('ceso.ml.index') }}"
            class="{{ request()->routeIs('ceso.ml.index') ? 'active' : '' }}">
             <i class="fas fa-chart-column"></i> ML Results

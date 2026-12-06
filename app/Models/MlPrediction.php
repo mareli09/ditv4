@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Scopes\ThroughActivityScope;
 use Illuminate\Database\Eloquent\Model;
 
 class MlPrediction extends Model
@@ -14,6 +15,12 @@ class MlPrediction extends Model
         'probabilities' => 'array',
         'top_factors' => 'array',
     ];
+
+    protected static function booted(): void
+    {
+        // partner users see only rows of their institution's activities (CLAUDE.md rule 10)
+        static::addGlobalScope(new ThroughActivityScope());
+    }
 
     public function activity()
     {

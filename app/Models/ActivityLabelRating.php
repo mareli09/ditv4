@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Scopes\ThroughActivityScope;
 use Illuminate\Database\Eloquent\Model;
 
 class ActivityLabelRating extends Model
@@ -11,6 +12,12 @@ class ActivityLabelRating extends Model
     protected $casts = [
         'criteria' => 'array',
     ];
+
+    protected static function booted(): void
+    {
+        // partner users see only rows of their institution's activities (CLAUDE.md rule 10)
+        static::addGlobalScope(new ThroughActivityScope());
+    }
 
     public function activity()
     {

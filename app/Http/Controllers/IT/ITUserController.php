@@ -38,7 +38,7 @@ class ITUserController extends Controller
             'name' => 'required|string|max:255',
             'email' => 'required|email|unique:users',
             'password' => 'required|min:6|confirmed',
-            'role' => 'required|in:IT,CESO,Faculty,Student,Community',
+            'role' => 'required|in:IT,CESO,Faculty,Student,Community,Researcher',
             'is_active' => 'boolean'
         ]);
 
@@ -67,7 +67,7 @@ class ITUserController extends Controller
             'name' => 'required|string|max:255',
             'email' => 'required|email|unique:users,email,' . $user->id,
             'password' => 'nullable|min:6|confirmed',
-            'role' => 'required|in:IT,CESO,Faculty,Student,Community',
+            'role' => 'required|in:IT,CESO,Faculty,Student,Community,Researcher',
             'is_active' => 'boolean'
         ]);
 

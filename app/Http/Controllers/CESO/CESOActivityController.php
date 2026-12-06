@@ -17,11 +17,7 @@ class CESOActivityController extends Controller
             abort(403);
         }
 
-        // Get all users grouped by role for participant selection
-        $faculty = User::where('role', 'Faculty')->get();
-        $staff = User::where('role', 'IT')->orWhere('role', 'CESO')->get();
-        $students = User::where('role', 'Student')->get();
-        $community = User::where('role', 'Community')->get();
+        [$faculty, $staff, $students, $community] = self::participantPickers();
 
         $projects = Project::active()->orderBy('title')->get(['id', 'title']);
 
@@ -58,6 +54,11 @@ class CESOActivityController extends Controller
         ]);
 
         $validated['institution_code'] = $validated['institution_code'] ?? null ?: config('ml.institution_code');
+        if ($institution = auth()->user()->partnerInstitution) {
+            // partner activities always belong to the coordinator's institution, identified only by its code
+            $validated['partner_institution_id'] = $institution->id;
+            $validated['institution_code'] = $institution->code;
+        }
 
         $activity = Activity::create(array_merge(
             collect($validated)->except(['invited_faculty_ids', 'invited_staff_ids', 'invited_student_ids', 'invited_community_ids', 'invited_other_names'])->toArray(),
@@ -107,10 +108,7 @@ class CESOActivityController extends Controller
         if (auth()->user()->role !== 'CESO') abort(403);
 
         // Get users for selection and load existing participants
-        $faculty = User::where('role', 'Faculty')->get();
-        $staff = User::where('role', 'IT')->orWhere('role', 'CESO')->get();
-        $students = User::where('role', 'Student')->get();
-        $community = User::where('role', 'Community')->get();
+        [$faculty, $staff, $students, $community] = self::participantPickers();
 
         $activity->load('participants');
 
@@ -147,6 +145,11 @@ class CESOActivityController extends Controller
         ]);
 
         $validated['institution_code'] = $validated['institution_code'] ?? null ?: config('ml.institution_code');
+        if ($institution = auth()->user()->partnerInstitution) {
+            // partner activities always belong to the coordinator's institution, identified only by its code
+            $validated['partner_institution_id'] = $institution->id;
+            $validated['institution_code'] = $institution->code;
+        }
 
         // Update activity fields (don't change created_by)
         $activity->update(
@@ -205,7 +208,7 @@ class CESOActivityController extends Controller
 
     public function index(Request $request)
     {
-        if (auth()->user()->role !== 'CESO') abort(403);
+        self::authorizeView();
 
         $query = Activity::whereNull('archived_at');
 
@@ -241,7 +244,7 @@ class CESOActivityController extends Controller
 
     public function archivedIndex(Request $request)
     {
-        if (auth()->user()->role !== 'CESO') abort(403);
+        self::authorizeView();
 
         $search = $request->input('search');
         $sort_by = $request->input('sort_by', 'archived_at');
@@ -276,7 +279,7 @@ class CESOActivityController extends Controller
 
     public function show(Activity $activity)
     {
-        if (auth()->user()->role !== 'CESO') abort(403);
+        self::authorizeView();
 
         // Temporary feedback data
         $feedback = [
@@ -329,7 +332,7 @@ class CESOActivityController extends Controller
 
     public function analyzeFeedback(Activity $activity)
     {
-        if (auth()->user()->role !== 'CESO') abort(403);
+        self::authorizeView();
 
         // Lexicon-based sentiment stored by the NLP pipeline (php artisan ml:analyze-feedback)
         $feedbackWithRatings = $activity->feedback()->with('sentiment')->get();
@@ -622,6 +625,30 @@ class CESOActivityController extends Controller
         return response()->json([
             'explanation' => $explanation,
         ]);
+    }
+
+    /** Activity list and detail pages: CESO, and the Researcher (view only). */
+    private static function authorizeView(): void
+    {
+        abort_unless(in_array(auth()->user()->role, ['CESO', 'Researcher'], true), 403);
+    }
+
+    /**
+     * Users that can be invited as participants. Partner-institution users never see the host's user
+     * directory (CLAUDE.md rule 10); their participants answer the public feedback form instead.
+     */
+    private static function participantPickers(): array
+    {
+        if (auth()->user()->isPartner()) {
+            return [collect(), collect(), collect(), collect()];
+        }
+
+        return [
+            User::where('role', 'Faculty')->get(),
+            User::where('role', 'IT')->orWhere('role', 'CESO')->whereNull('partner_institution_id')->get(),
+            User::where('role', 'Student')->get(),
+            User::where('role', 'Community')->get(),
+        ];
     }
 
     /**

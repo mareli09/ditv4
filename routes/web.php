@@ -265,7 +265,8 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/ceso/activities/{activity}/analyze', [\App\Http\Controllers\CESO\CESOActivityController::class, 'analyzeFeedback'])
         ->name('ceso.activities.analyze');
 
-    // CESO projects
+    // CESO projects (outreach programs). CESO only; partner coordinators see their own institution's programs.
+    Route::middleware('role:CESO')->group(function () {
     Route::get('/ceso/projects', [\App\Http\Controllers\CESO\ProjectController::class, 'index'])
         ->name('ceso.projects.index');
 
@@ -292,6 +293,7 @@ Route::middleware(['auth'])->group(function () {
 
     Route::post('/ceso/projects/{project}/restore', [\App\Http\Controllers\CESO\ProjectController::class, 'restore'])
         ->name('ceso.projects.restore');
+    });
 
 
     // Community feedback route
@@ -313,8 +315,10 @@ Route::middleware(['auth'])->group(function () {
     // Route for community's joined activities
     Route::get('/community/my-activities', [CommunityActivityController::class, 'myActivities'])->name('community.my-activities');
 
+    // Website CMS and announcements: host CESO only (never partner-institution users)
+    Route::middleware(['host', 'role:CESO'])->group(function () {
     // Website Content Management
-    Route::get('/ceso/website', [WebsiteContentController::class, 'index'])
+    Route::get('/ceso/website',[WebsiteContentController::class, 'index'])
         ->name('ceso.website.index');
 
     Route::put('/ceso/website', [WebsiteContentController::class, 'update'])
@@ -354,6 +358,7 @@ Route::middleware(['auth'])->group(function () {
 
     Route::delete('/ceso/announcements/{announcement}', [\App\Http\Controllers\CESO\CESOAnnouncementController::class, 'destroy'])
         ->name('ceso.announcements.destroy');
+    });
 
     Route::middleware('role:IT')->get('/create-test-table', function () {
         \Illuminate\Support\Facades\DB::statement('CREATE TABLE IF NOT EXISTS website_contents (
@@ -375,20 +380,33 @@ Route::middleware(['auth'])->group(function () {
 // ------------------------------------------------------------------
 // 4CESO machine-learning decision support
 // ------------------------------------------------------------------
-Route::middleware(['auth', 'role:CESO,IT'])->group(function () {
+// ML results: host users only (partner-institution users never see ML pages, §23.1); Researcher views
+Route::middleware(['auth', 'host', 'role:CESO,IT,Researcher'])->group(function () {
     Route::get('/ceso/ml', [\App\Http\Controllers\CESO\MlDashboardController::class, 'index'])
         ->name('ceso.ml.index');
     Route::get('/ceso/ml/runs/{run}/download', [\App\Http\Controllers\CESO\MlDashboardController::class, 'download'])
         ->name('ceso.ml.download');
 });
 
-Route::middleware(['auth', 'role:CESO'])->group(function () {
+Route::middleware(['auth', 'host', 'role:CESO,Researcher'])->group(function () {
     Route::get('/ceso/ml/predictions', [\App\Http\Controllers\CESO\MlDashboardController::class, 'predictions'])
         ->name('ceso.ml.predictions');
+    Route::get('/ceso/feedback-analysis', [\App\Http\Controllers\CESO\FeedbackAnalysisController::class, 'index'])
+        ->name('ceso.feedback-analysis');
+});
+
+Route::middleware(['auth', 'host', 'role:CESO'])->group(function () {
     Route::post('/ceso/ml/predict', [\App\Http\Controllers\CESO\MlDashboardController::class, 'predict'])
         ->name('ceso.ml.predict');
+    Route::put('/ceso/nlp-topics/{topic}', [\App\Http\Controllers\CESO\FeedbackAnalysisController::class, 'updateTopic'])
+        ->name('ceso.nlp-topics.update');
+    Route::post('/ceso/sentiment-validation', [\App\Http\Controllers\CESO\FeedbackAnalysisController::class, 'validateSentiment'])
+        ->name('ceso.sentiment-validation.store');
+});
 
-    Route::get('/ceso/labeling', [\App\Http\Controllers\CESO\LabelingController::class, 'index'])
+// Labeling: host CESO and partner raters (the Activity scope limits partners to their institution)
+Route::middleware(['auth', 'role:CESO'])->group(function () {
+    Route::get('/ceso/labeling',[\App\Http\Controllers\CESO\LabelingController::class, 'index'])
         ->name('ceso.labeling.index');
     Route::get('/ceso/labeling/{activity}', [\App\Http\Controllers\CESO\LabelingController::class, 'show'])
         ->name('ceso.labeling.show');
@@ -396,16 +414,9 @@ Route::middleware(['auth', 'role:CESO'])->group(function () {
         ->name('ceso.labeling.store');
     Route::post('/ceso/labeling/{activity}/consensus', [\App\Http\Controllers\CESO\LabelingController::class, 'consensus'])
         ->name('ceso.labeling.consensus');
-
-    Route::get('/ceso/feedback-analysis', [\App\Http\Controllers\CESO\FeedbackAnalysisController::class, 'index'])
-        ->name('ceso.feedback-analysis');
-    Route::put('/ceso/nlp-topics/{topic}', [\App\Http\Controllers\CESO\FeedbackAnalysisController::class, 'updateTopic'])
-        ->name('ceso.nlp-topics.update');
-    Route::post('/ceso/sentiment-validation', [\App\Http\Controllers\CESO\FeedbackAnalysisController::class, 'validateSentiment'])
-        ->name('ceso.sentiment-validation.store');
 });
 
-Route::middleware(['auth', 'role:IT'])->prefix('it/ml')->name('it.ml.')->group(function () {
+Route::middleware(['auth', 'host', 'role:IT'])->prefix('it/ml')->name('it.ml.')->group(function () {
     Route::get('/', [\App\Http\Controllers\IT\ITMlController::class, 'index'])->name('index');
     Route::post('/import', [\App\Http\Controllers\IT\ITMlController::class, 'import'])->name('import');
     Route::post('/import/{token}/commit', [\App\Http\Controllers\IT\ITMlController::class, 'importCommit'])->name('import.commit');
@@ -417,6 +428,16 @@ Route::middleware(['auth', 'role:IT'])->prefix('it/ml')->name('it.ml.')->group(f
     Route::delete('/runs/{run}', [\App\Http\Controllers\IT\ITMlController::class, 'destroyRun'])->name('runs.destroy');
     Route::post('/models/{model}/activate', [\App\Http\Controllers\IT\ITMlController::class, 'activate'])->name('models.activate');
     Route::get('/health', [\App\Http\Controllers\IT\ITMlController::class, 'health'])->name('health');
+});
+
+// Phase 2 (§23 A1): partner institutions and their coordinator/rater accounts
+Route::middleware(['auth', 'host', 'role:IT'])->prefix('it/partners')->name('it.partners.')->group(function () {
+    Route::get('/', [\App\Http\Controllers\IT\ITPartnerController::class, 'index'])->name('index');
+    Route::post('/', [\App\Http\Controllers\IT\ITPartnerController::class, 'storeInstitution'])->name('store');
+    Route::put('/{institution}', [\App\Http\Controllers\IT\ITPartnerController::class, 'updateInstitution'])->name('update');
+    Route::post('/{institution}/accounts', [\App\Http\Controllers\IT\ITPartnerController::class, 'storeAccount'])->name('accounts.store');
+    Route::post('/accounts/{user}/deactivate', [\App\Http\Controllers\IT\ITPartnerController::class, 'deactivateAccount'])->name('accounts.deactivate');
+    Route::post('/accounts/{user}/activate', [\App\Http\Controllers\IT\ITPartnerController::class, 'activateAccount'])->name('accounts.activate');
 });
 
 // Database setup routes

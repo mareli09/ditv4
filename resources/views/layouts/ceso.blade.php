@@ -240,9 +240,9 @@
         <button class="hamburger-toggle" id="sidebarToggle" aria-label="Toggle navigation">
             <i class="fas fa-bars"></i>
         </button>
-        <h4 class="fw-bold mb-0"><img src="{{ asset('images/4ceso-icon-192.png') }}" alt="4CESO" class="brand-logo">4CESO Staff</h4>
+        <h4 class="fw-bold mb-0"><img src="{{ asset('images/4ceso-icon-192.png') }}" alt="4CESO" class="brand-logo">4CESO {{ auth()->user()->isPartner() ? '· ' . auth()->user()->partnerInstitution?->code . ' Pilot' : (auth()->user()->role === 'Researcher' ? '· Researcher' : 'Staff') }}</h4>
         <div>
-            <span>{{ auth()->user()->first_name }} {{ auth()->user()->last_name }}</span>
+            <span>{{ trim(auth()->user()->first_name . ' ' . auth()->user()->last_name) ?: auth()->user()->name }}</span>
             <form method="POST" action="{{ route('logout') }}" style="display:inline;">
                 @csrf
                 <button class="btn btn-outline-light">Logout</button>
@@ -252,17 +252,27 @@
 
     <div class="layout-wrapper">
         <div class="sidebar" id="sidebar">
+            @php
+                $navUser = auth()->user();
+                $isPartnerNav = $navUser->isPartner();          // partner coordinator / rater: own institution only
+                $isResearcherNav = $navUser->role === 'Researcher';
+            @endphp
+            @if(!$isResearcherNav)
             <a href="{{ route('ceso.dashboard') }}" class="{{ request()->routeIs('ceso.dashboard') ? 'active' : '' }}">
                 <i class="fas fa-chart-line"></i> Dashboard
             </a>
+            @endif
             <a href="{{ route('ceso.activities.index') }}"
                 class="{{ request()->routeIs('ceso.activities.*') ? 'active' : '' }}">
                 <i class="fas fa-calendar-alt"></i> Activities
             </a>
+            @if(!$isResearcherNav)
             <a href="{{ route('ceso.projects.index') }}"
                 class="{{ request()->routeIs('ceso.projects.*') ? 'active' : '' }}">
-                <i class="fas fa-diagram-project"></i> Projects
+                <i class="fas fa-diagram-project"></i> {{ $isPartnerNav ? 'Programs' : 'Projects' }}
             </a>
+            @endif
+            @if(!$isPartnerNav)
             <a href="{{ route('ceso.ml.index') }}"
                 class="{{ request()->routeIs('ceso.ml.index') ? 'active' : '' }}">
                 <i class="fas fa-brain"></i> ML Results
@@ -271,14 +281,20 @@
                 class="{{ request()->routeIs('ceso.ml.predictions') ? 'active' : '' }}">
                 <i class="fas fa-bullseye"></i> Predictions
             </a>
+            @endif
+            @if(!$isResearcherNav)
             <a href="{{ route('ceso.labeling.index') }}"
                 class="{{ request()->routeIs('ceso.labeling.*') ? 'active' : '' }}">
-                <i class="fas fa-tags"></i> Labeling
+                <i class="fas fa-tags"></i> {{ $isPartnerNav ? 'Rubric Rating' : 'Labeling' }}
             </a>
+            @endif
+            @if(!$isPartnerNav)
             <a href="{{ route('ceso.feedback-analysis') }}"
                 class="{{ request()->routeIs('ceso.feedback-analysis') ? 'active' : '' }}">
                 <i class="fas fa-comments"></i> Feedback Analysis
             </a>
+            @endif
+            @if(!$isPartnerNav && !$isResearcherNav)
             <a href="{{ route('ceso.announcements.index') }}"
                 class="{{ request()->routeIs('ceso.announcements.*') ? 'active' : '' }}">
                 <i class="fas fa-bullhorn"></i> Announcements
@@ -287,6 +303,7 @@
                 class="{{ request()->routeIs('ceso.website.*') ? 'active' : '' }}">
                 <i class="fas fa-globe"></i> Website CMS
             </a>
+            @endif
             <a href="{{ route('ceso.profile') }}"
                 class="{{ request()->routeIs('ceso.profile') ? 'active' : '' }}">
                 <i class="fas fa-user-cog"></i> Profile Settings

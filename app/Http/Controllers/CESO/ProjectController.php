@@ -32,6 +32,8 @@ class ProjectController extends Controller
             'remarks' => 'nullable|string',
         ]);
 
+        // partner coordinators create programs for their own institution only
+        $validated['partner_institution_id'] = auth()->user()->partner_institution_id;
         Project::create($validated);
 
         return redirect()->route('ceso.projects.index')

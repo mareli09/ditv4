@@ -21,10 +21,15 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        // 4CESO ML gates: view results (CESO, IT), label activities (CESO), manage models (IT)
-        Gate::define('ml.view', fn (User $user) => in_array($user->role, ['CESO', 'IT'], true));
+        // 4CESO ML gates: view results (CESO, IT, Researcher), label activities (CESO), manage models (IT).
+        // Partner-institution users never see ML results or IT pages (CLAUDE.md §23.1); they may label
+        // their own institution's activities (the Activity scope limits what they can reach).
+        $host = fn (User $user) => !$user->isPartner();
+        Gate::define('ml.view', fn (User $user) => $host($user) && in_array($user->role, ['CESO', 'IT', 'Researcher'], true));
         Gate::define('ml.label', fn (User $user) => $user->role === 'CESO');
-        Gate::define('ml.manage', fn (User $user) => $user->role === 'IT');
+        Gate::define('ml.manage', fn (User $user) => $host($user) && $user->role === 'IT');
+        // Phase 2: pilot reports and exports (Researcher + IT); Researcher cannot activate models
+        Gate::define('research.view', fn (User $user) => $host($user) && in_array($user->role, ['Researcher', 'IT'], true));
 
         \Illuminate\Support\Facades\View::composer('*', function ($view) {
             $rawContents = \App\Models\WebsiteContent::all();

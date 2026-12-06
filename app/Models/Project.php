@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Scopes\PartnerInstitutionScope;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
@@ -19,12 +20,19 @@ class Project extends Model
         'status',
         'remarks',
         'is_archived',
+        'partner_institution_id',
     ];
 
     protected $casts = [
         'start_date' => 'date',
         'end_date' => 'date',
     ];
+
+    protected static function booted(): void
+    {
+        // partner coordinators see only their institution's programs (never synthetic or host programs)
+        static::addGlobalScope(new PartnerInstitutionScope());
+    }
 
     public function scopeActive($query)
     {

@@ -120,6 +120,20 @@ class DatabaseSeeder extends Seeder
             $registeredUsers[] = $user;
         }
 
+        // Phase 2: Researcher (views everything CESO and IT can view, pilot reports; cannot activate models)
+        User::updateOrCreate(
+            ['email' => 'researcher@test.com'],
+            [
+                'name' => 'Researcher',
+                'password' => bcrypt('researcher123'),
+                'role' => 'Researcher',
+                'is_active' => 1,
+            ]
+        );
+
+        // Phase 2: pilot partner institutions PHEI-1..3 (placeholder names)
+        $this->call(PartnerInstitutionSeeder::class);
+
         // Seeded demo accounts count as verified, so a fresh install without mail can still log in
         User::where('email', 'like', '%@test.com')
             ->whereNull('email_verified_at')

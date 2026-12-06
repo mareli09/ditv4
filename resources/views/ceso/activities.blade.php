@@ -13,9 +13,11 @@
             <a href="{{ route('ceso.activities.archived') }}" class="btn btn-outline-secondary me-2">
                 <i class="fas fa-archive me-1"></i> Archived
             </a>
+            @if(auth()->user()?->role === 'CESO')
             <a href="{{ route('ceso.activities.create') }}" class="btn btn-primary">
-                <i class="fas fa-plus me-1"></i> Create Activity
+                <i class="fas fa-plus me-1"></i> {{ auth()->user()->isPartner() ? 'Register Activity' : 'Create Activity' }}
             </a>
+            @endif
         </div>
     </div>
 

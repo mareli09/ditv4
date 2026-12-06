@@ -26,6 +26,11 @@ class CESODashboardController extends Controller
 
         $user = auth()->user();
 
+        // Partner coordinators / raters: their own institution's pilot overview only (CLAUDE.md §23.1)
+        if ($user->isPartner()) {
+            return $this->partnerDashboard($user);
+        }
+
         // Gather project statistics
         $projectStats = $this->getProjectStatistics();
         
@@ -48,6 +53,26 @@ class CESODashboardController extends Controller
             'allProjects' => Project::all(),
             'allActivities' => Activity::all(),
             'allFeedback' => ActivityFeedback::latest()->take(10)->get()
+        ]);
+    }
+
+    /**
+     * Partner dashboard: activities of the user's institution (the Activity scope applies), no ML results.
+     */
+    private function partnerDashboard($user)
+    {
+        $activities = Activity::query()->latest('start_date')->get();
+        $today = now()->startOfDay();
+
+        return view('ceso.partner_dashboard', [
+            'institution' => $user->partnerInstitution,
+            'counts' => [
+                'total' => $activities->count(),
+                'upcoming' => $activities->filter(fn ($a) => $a->start_date && $a->start_date->gte($today))->count(),
+                'completed' => $activities->filter(fn ($a) => $a->isCompleted())->count(),
+                'feedback' => ActivityFeedback::count(),
+            ],
+            'activities' => $activities->take(10),
         ]);
     }
 

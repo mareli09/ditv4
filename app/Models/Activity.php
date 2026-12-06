@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Scopes\PartnerInstitutionScope;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
@@ -17,6 +18,8 @@ class Activity extends Model
         'project_id','activity_code','institution_code','college','program_type','partner_community_type',
         'beneficiary_group','city','academic_year','target_participants','objectives_achieved',
         'data_source','is_synthetic',
+        // Phase 2 pilot
+        'partner_institution_id',
     ];
 
     protected $casts = [
@@ -26,6 +29,16 @@ class Activity extends Model
         'archived_at' => 'datetime',
         'is_synthetic' => 'boolean',
     ];
+
+    protected static function booted(): void
+    {
+        static::addGlobalScope(new PartnerInstitutionScope());
+    }
+
+    public function partnerInstitution()
+    {
+        return $this->belongsTo(PartnerInstitution::class);
+    }
 
     public function feedback()
     {

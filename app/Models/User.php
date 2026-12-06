@@ -35,6 +35,7 @@ class User extends Authenticatable
         'phone',
         'previously_joined',
         'theme',
+        'partner_institution_id',
     ];
 
     /**
@@ -68,6 +69,28 @@ class User extends Authenticatable
         Mail::to($this->email)->send(
             new ResetPasswordMail($url, $this->first_name ?? $this->name)
         );
+    }
+
+    public function partnerInstitution()
+    {
+        return $this->belongsTo(PartnerInstitution::class);
+    }
+
+    /** Partner coordinator/rater: scoped to one institution (CLAUDE.md §23.1). */
+    public function isPartner(): bool
+    {
+        return $this->partner_institution_id !== null;
+    }
+
+    public function isResearcher(): bool
+    {
+        return $this->role === 'Researcher';
+    }
+
+    /** Researcher and IT see pilot forecasts/predictions while blinding is on (§23.1). */
+    public function isBlindingExempt(): bool
+    {
+        return !$this->isPartner() && in_array($this->role, ['Researcher', 'IT'], true);
     }
 
     public function joinedActivities()

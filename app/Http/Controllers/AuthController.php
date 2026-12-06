@@ -33,6 +33,12 @@ class AuthController extends Controller
                 return back()->with('error', 'This user account is inactive or archived. Contact administrator.');
             }
 
+            // Partner accounts of a deactivated partner institution cannot sign in (§23 A1)
+            if ($user->isPartner() && !$user->partnerInstitution?->is_active) {
+                Auth::logout();
+                return back()->with('error', "Your institution's pilot access is inactive. Contact the 4CESO administrator.");
+            }
+
             $request->session()->regenerate();
 
             // Check email verification
@@ -53,6 +59,10 @@ class AuthController extends Controller
 
             if ($user->role === 'CESO') {
                 return redirect()->route('ceso.dashboard');
+            }
+
+            if ($user->role === 'Researcher') {
+                return redirect()->route('ceso.ml.index');
             }
 
             if ($user->role === 'Community') {

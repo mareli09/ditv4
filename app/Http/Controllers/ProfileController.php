@@ -37,7 +37,7 @@ class ProfileController extends Controller
      */
     public function cesoShow()
     {
-        abort_if(auth()->user()->role !== 'CESO', 403);
+        abort_if(!in_array(auth()->user()->role, ['CESO', 'Researcher'], true), 403);
         
         return view('ceso.profile', [
             'user' => auth()->user()
