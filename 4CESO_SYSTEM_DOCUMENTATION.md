@@ -3,7 +3,7 @@
 **A Web-Based Decision Support System for the Outreach Programs**
 Machine-learning and NLP decision support for the Community Extension Services Office (CESO).
 Dissertation of Jenelyn M. Aranas, Doctor in Information Technology, Angeles University Foundation.
-Version: 4CESO ML 1.0 · Documentation date: November 2026
+Version: 4CESO ML 2.0 (Phase 2: pilot and validation) · Documentation date: December 2026
 
 > **Decision support only.** Final decisions remain with the CESO Outreach Coordinator and authorized users.
 > The system classifies and summarizes; it never approves, cancels, budgets or allocates anything on its own.
@@ -33,6 +33,7 @@ Version: 4CESO ML 1.0 · Documentation date: November 2026
 19. [Limitations and open decisions](#19-limitations-and-open-decisions)
 20. [Traceability to the panel comments](#20-traceability-to-the-panel-comments)
 21. [Running and operating the system](#21-running-and-operating-the-system)
+22. [Phase 2 — pilot and validation](#22-phase-2--pilot-and-validation)
 
 ---
 
@@ -91,10 +92,13 @@ automatic decisions, deep learning/transformers/LLMs, and ML classes on public p
 | **IT** | System administrator | Everything IT did before, plus: Python health check, historical CSV import, synthetic demo data, feedback analysis batch, training, run logs, model activation, deleting runs; can view ML results |
 | **Community** | Community beneficiaries and partners | Join activities, give feedback (with an optional research-consent checkbox) |
 | **Student / Faculty / Staff** | Volunteers and participants | Join activities, give feedback (same consent checkbox) |
+| **Researcher** (Phase 2) | The researcher (and the adviser, read-only) | Views everything CESO and IT can view, the pilot tracker, every validation page and export (§22). Cannot train or activate models |
+| **Partner coordinator / rater** (Phase 2) | CESO role + a partner institution (PHEI-1…3) | Scoped to their own institution: register pilot activities, QR and paper feedback, attendance, rubric rating. No ML pages, no other institution, no synthetic data |
 
-Access control has two layers: a `role:` route middleware, plus three authorization gates —
-`ml.view` (CESO, IT), `ml.label` (CESO), `ml.manage` (IT). Only IT can train or activate models.
-Two different CESO users are needed to label one activity.
+Access control has three layers: a `role:` route middleware; a `host` middleware and a global Eloquent scope that
+confine partner users to their own institution; and authorization gates — `ml.view` (host CESO, IT, Researcher),
+`ml.label` (CESO), `ml.manage` (IT), `research.view` (Researcher, host IT). Only IT can train or activate models.
+Two different CESO users (of the same institution, for pilot activities) are needed to label one activity.
 
 ---
 
@@ -661,6 +665,8 @@ whose evaluation is usually descriptive (attendance counts and satisfaction mean
 | PHPUnit (Laravel) | 40 tests | 403 for Community on every ML/labeling/IT route; role separation; empty states; two-rater agreement, consensus, blinding, rubric validation; results import; computed reasons follow the data; leakage warning display; downloads; tampered-model refusal; each InsightService rule; synthetic import/purge counts and κ; CSV validation errors; import preview; export anonymization and previous-class; opt-in consent; public page shows aggregates only; no LLM references |
 | pytest (Python) | 13 tests | Rating-scale harmonization; forbidden features; train/predict feature identity; PII stripping and stop words; lexicon labels; results.json schema; confusion matrices sum to holdout size; refusal for tiny classes and mixed data; prediction output; integrity check |
 
+These were the Phase 1 counts. The current counts, including all Phase 2 tests, are in the test-run record (§22.6).
+
 ### 18.2 Acceptance criteria (CLAUDE.md §20)
 
 | Criterion | Status |
@@ -696,9 +702,10 @@ whose evaluation is usually descriptive (attendance counts and satisfaction mean
 
 ### Open decisions for the researcher (CLAUDE.md §21 — not built)
 
-1. **Early forecast for planned programs** (requested by Dr. J. Esquivel): a separate pre-activity model using only
-   program type, community type, beneficiary group, target size, repeat and previous class (expect lower accuracy).
-2. **Expert validation of rubric v1** (criteria and thresholds).
+1. **Early forecast for planned programs** (requested by Dr. J. Esquivel): **built in Phase 2** (§22.3, A3) as a
+   separate pre-activity model, shown as "Early forecast — exploratory, low confidence".
+2. **Expert validation of rubric v1** (criteria and thresholds): content validity (I-CVI, S-CVI/Ave) is computed by the
+   researcher in a spreadsheet; the app supports the expert labeling study (§22.4, B3).
 3. **Label wording:** manuscript §4.4.4 still says "High/Moderate/Low Engagement".
 4. **Management role** (read-only dashboards for administrators).
 5. **Institution list and codes** for real data.
@@ -756,6 +763,13 @@ Community `community@test.com` / `password1234`.
 | `php artisan ml:train [--synthetic] [--allow-mixed]` | Train and compare the four models |
 | `php artisan ml:predict [--include-labeled]` | Classify completed activities with the active model |
 | `php artisan ml:cleanup` | Delete exports older than the retention period (scheduled daily) |
+| `php artisan ml:train --synthetic --task=forecast` | Train the early-forecast (pre-activity) model (§22.3) |
+| `php artisan ml:forecast-sweep` | Record missed forecasts for pilot activities that started without one (scheduled) |
+| `php artisan ml:sensitivity [--seeds=42-46]` | Sensitivity analysis on the synthetic generator (§22.5) |
+| `php artisan ml:make-profiles [--force]` | Build the 45 expert validation profiles from the holdout set (§22.4) |
+| `php artisan ml:evaluate-pilot` | External validation on completed, two-rater-labeled pilot activities (§22.4) |
+| `php artisan ml:test-report` | Run PHPUnit and pytest and write the test-run record (development copy only) |
+| `php artisan access:recover [--link]` | Restore an IT recovery account when nobody can log in |
 
 ### Configuration (`.env`)
 
@@ -770,11 +784,143 @@ Community `community@test.com` / `password1234`.
 | `ML_ENABLE_XAI` | true | Feature importance and top factors |
 | `ML_RETENTION_DAYS` | 30 | Export retention |
 | `ML_PUBLIC_DEMO_STATS` | false | Show synthetic aggregates on the landing page (with banner) |
+| `DB_QUEUE_RETRY_AFTER` | 1200 | Must exceed `ML_TIMEOUT` so long jobs are not retried |
+| `ML_PILOT_MODE` | true | Partner scoping, public QR feedback, forecasts on registration |
+| `ML_PILOT_BLIND` | true | Hide forecasts and predictions of pilot activities from everyone except Researcher and IT |
+| `ML_FEEDBACK_WINDOW_DAYS` | 14 | Public feedback form closes this many days after the activity |
+| `ML_FEEDBACK_RATE_LIMIT` | 10 | Public form submissions per minute per client |
+| `ML_PILOT_MIN_ACTIVITIES` | 15 | Pilot target; below it, external validation is descriptive only |
+| `ML_ATTENDANCE_DUE_DAYS` / `ML_RATING_DUE_DAYS` | 3 / 7 | Reminder deadlines after the activity |
+| `ML_ANNOTATION_SAMPLE` | 300 | Default size of a sentiment-annotation set |
+| `ML_PILOT_BOOTSTRAP` | 2000 | Bootstrap resamples for the external-validation CIs |
+| `ML_SENSITIVITY_TIMEOUT` | 3600 | Seconds allowed for `ml:sensitivity` |
 
 Color palettes are defined in `config/themes.php` (default `black_yellow`). The site palette is the CMS key `site_theme`; a user's personal choice is `users.theme` (empty = site default).
-| `DB_QUEUE_RETRY_AFTER` | 1200 | Must exceed `ML_TIMEOUT` so long jobs are not retried |
 
 ### Backup
 
 Back up the **database** and **`storage/app/ml`** together: saved models and their SHA-256 hashes are needed to keep
 making predictions.
+
+---
+
+## 22. Phase 2 — pilot and validation
+
+Phase 2 validates 4CESO with three partner higher-education institutions (coded **PHEI-1, PHEI-2, PHEI-3**; their
+names appear only on the IT partner page). It answers the panel's main remaining concern — that the Phase 1
+results come only from synthetic data — in two ways: a **live pilot** with real outreach activities (Part A), and
+**validation and analysis features** that test the models and the NLP against human judgement and against controls
+(Part B).
+
+### 22.1 Pilot rules (enforced in code and covered by tests)
+
+| Rule | What it means | How it is enforced |
+|---|---|---|
+| Pilot data is never training data | Pilot activities are used only to *evaluate* models | The training export excludes `data_source = pilot`; the external-validation module never refits a model |
+| Locked forecasts are immutable | The early forecast made at registration cannot be changed | `MlForecast` throws and writes an audit entry on any update or delete; no route changes forecasts |
+| Research use needs consent **and** age 18+ | Only comments with both checkboxes ticked enter NLP, ML, annotation or exports | `researchEligible()` scope used by every export and sample |
+| Partner isolation | A partner user sees only their own institution, never synthetic data, never ML pages | Global Eloquent scope + `host` middleware; tests prove cross-institution 404s |
+| Blinding | Forecasts and predictions of pilot activities are hidden from coordinators and raters | `ML_PILOT_BLIND=true` until the pilot closes; raters never see forecasts, predictions or the other rater |
+
+### 22.2 Pilot workflow (Pilot Protocol)
+
+| Step | Who | Where |
+|---|---|---|
+| 1. Register an upcoming activity (before its start date) → an early forecast is made and **locked** | Partner coordinator | Activities → New activity |
+| 2. Participants give feedback by QR code / link (no login) or on paper | Participants; coordinator encodes paper forms | `/f/{token}`; `/ceso/activities/{id}/qr`; `/ceso/activities/{id}/paper-feedback` |
+| 3. Enter the attendance count within 3 days | Partner coordinator | Activity page → Attendance |
+| 4. Two raters score the activity with rubric v1 within 7 days, blind | Two partner raters of the same institution | Rubric Rating |
+| 5. Follow progress per institution | Researcher, IT (coordinators: own row) | `/research/pilot` |
+| 6. Validate (Part B) and download the validation bundle | Researcher | `/research/...` pages below |
+
+### 22.3 Part A — pilot features
+
+| Item | Feature | Notes |
+|---|---|---|
+| A1 | Partner institutions and accounts (`/it/partners`) | IT creates coordinator and rater accounts linked to PHEI-1…3; every change audit-logged |
+| A2 | Pilot activity registration | Scoped to the coordinator's institution; refused when the start date has passed; creates a feedback token |
+| A3 | **Early forecast** (pre-activity model) | Uses only information available before the activity (program type, community, beneficiaries, target size, repeat, previous class and earlier runs' results, month). Trained with `ml:train --task=forecast` using the same four algorithms and protocol, beside majority-class and stratified-random baselines. Shown as "Early forecast — exploratory, low confidence". Locked at registration with a SHA-256 of its feature snapshot; marked *missed* if it could not be made before the start date |
+| A4 | Public feedback form (QR / link) | No login; two consent checkboxes unchecked by default; closes 14 days after the activity; rate-limited, honeypot, no IP or user-agent stored; printable QR poster |
+| A5 | Paper-form encoding | Coordinator enters paper forms with the ticked consent boxes; audit-logged |
+| A6 | Attendance entry | Overrides the participant-table count in the features; reminder after 3 days |
+| A7 | Pilot rubric rating | Queue limited to the rater's institution; blind; reminder after 7 days; consensus as in §10 |
+| A8 | Pilot tracker (`/research/pilot`) | Registered, forecasts locked/missed, attendance, feedback (total / eligible), ratings, consensus, κ, program-type mix, progress toward 15 |
+| A9 | Deployment hardening | HTTPS/HSTS, production settings, queue worker, scheduler, encrypted daily backups with a restore test, password policy, login throttling (`DEPLOYMENT.md`) |
+
+### 22.4 Part B — validation and analysis features
+
+| Item | Page / command | What it produces |
+|---|---|---|
+| **B1 External validation** | `/research/pilot/validation`, `ml:evaluate-pilot` | On completed, two-rater-labeled pilot activities: the active classifier vs the consensus label and the locked early forecast vs the consensus label — agreement, macro-F1, per-class recall, confusion matrix, **95% bootstrap CIs** (2,000 resamples, seed 42), and the gain over a majority-class baseline taken from the model's own training data. Rater Cohen's κ per institution and overall; counts and program types. Below 15 activities the page states "descriptive only — too few activities for stable estimates". Missing classifier predictions are made with the active model using research-eligible feedback only. JSON and CSV downloads |
+| **B2 Sentiment annotation** | `/research/annotation` (manage), `/research/annotate` (annotators) | The researcher draws a seeded random sample of research-eligible pilot comments, stratified by institution (optionally topped up with synthetic comments, flagged and reported separately) and assigns two annotators. Each annotator labels comments positive/neutral/negative, blind to the other annotator and to the lexicon. A consensus screen resolves disagreements. Report: annotator Cohen's κ, and **lexicon vs human label** accuracy, macro-F1 and confusion matrix — separately for real and synthetic comments. This replaces the generator-only agreement figure (≈ 71%) with a real-data figure |
+| **B3 Expert validation profiles** | `/research/profiles`, `ml:make-profiles` | 45 synthetic **holdout** activities (15 per simulated class, seed 42) turned into readable profile cards (printable, one per page) with no class, prediction or rater label shown; a CSV rating sheet per expert (E1–E3); validated import; report with Fleiss' κ among experts, expert consensus vs simulated label, and expert consensus vs model prediction. Because the profiles come from the holdout set, model-vs-expert results are **out-of-sample** |
+| **B4 Sensitivity analysis** | ML Results section 18, `ml:sensitivity` | See §22.5 |
+| **B5 Validation bundle** | `/research/pilot` → Download validation bundle | A dated ZIP with the latest classifier and forecast results, `sensitivity.json`, `pilot_results.json`, annotation and expert reports and the test-run record, plus `manifest.json` listing the SHA-256 and size of every file and anything still missing |
+| **B6 Test-run record** | `ml:test-report` | Runs PHPUnit and pytest (on a development copy, never in production) and writes `test-report.json` with date, environment, versions and passed/failed/skipped per suite (§22.6) |
+
+### 22.5 Sensitivity analysis results (synthetic generator, 5 seeds × 6 conditions)
+
+Random Forest and SVM with the hyperparameters chosen in the main training run, seeds 42–46, n = 520 activities per
+seed; macro-F1 mean over seeds (5-fold stratified CV). Chance = a stratified random classifier.
+
+| Condition | What changes | RF structured-only | RF NLP-only | RF combined | RF NLP text only* | Chance |
+|---|---|---|---|---|---|---|
+| Standard | — | 0.65 | 0.63 | **0.69** | 0.62 | 0.33 |
+| Null signal | Comments no longer depend on activity quality | 0.65 | 0.39 | **0.64** | 0.36 | 0.33 |
+| Rater noise ×1.5 | Simulated raters disagree more (κ 0.53) | 0.63 | 0.62 | 0.67 | 0.61 | 0.32 |
+| Rater noise ×2.0 | Simulated raters disagree more (κ 0.41) | 0.64 | 0.63 | 0.67 | 0.62 | 0.33 |
+| Final labels flipped 10% | Ground truth randomly wrong for 10% | 0.58 | 0.58 | 0.62 | 0.57 | 0.33 |
+| Final labels flipped 20% | Ground truth randomly wrong for 20% | 0.53 | 0.53 | 0.57 | 0.53 | 0.33 |
+
+\* NLP text only = sentiment and topic features without the comment count.
+
+SVM follows the same pattern (standard combined 0.68; null-signal NLP-only 0.32; combined with 20% flipped labels 0.51).
+
+Readings (generated from the numbers by `ml/sensitivity.py`):
+- **Standard:** combined features beat structured-only by about +0.05 macro-F1 — the NLP features add information.
+- **Null signal:** when comments carry no information about quality, the comment *text* features fall to chance
+  (0.36 vs 0.33) and combined ≈ structured-only (0.64 vs 0.65): **the pipeline does not manufacture value from
+  the comments.** The small excess of NLP-only (0.39) comes from the comment count, which follows attendance.
+- **Rater noise:** scores barely move, because the generator's final label is a consensus of the simulated raters.
+- **Final-label noise:** scores fall steadily (0.69 → 0.62 → 0.57) as the ground truth gets noisier — the expected
+  behaviour, and a reason why the two-rater rubric and κ matter.
+
+### 22.6 Test-run record
+
+`php artisan ml:test-report`, 8 December 2026, code commit `d394446` (all Phase 2 items built):
+
+| Suite | Tests | Passed | Failed | Errors | Skipped | Time |
+|---|---|---|---|---|---|---|
+| PHPUnit (Laravel) | 150 | 150 | 0 | 0 | 0 | 152.5 s |
+| pytest (Python) | 39 | 39 | 0 | 0 | 0 | 43.1 s |
+| **Total** | **189** | **189** | 0 | 0 | 0 | 206.3 s |
+
+Environment: PHP 8.5.0, Laravel 11.48.0, PHPUnit 11.5.55, Python 3.14.7 (in-memory SQLite test database).
+Phase 2 tests cover partner scoping (cross-institution 404s, synthetic data invisible), forecast immutability and
+"earlier activities only", public-form defaults and rate limits, consent + age eligibility, rater blinding, the
+tracker counts, byte-identical generator defaults, the null-signal and label-noise controls, holdout predictions,
+expert-profile blinding and import validation, annotation sampling and blinding, bootstrap CIs, and the bundle
+manifest hashes. The full record is `storage/app/ml/test-report.json` (also inside the validation bundle).
+
+### 22.7 Evaluation checklist for the final defense
+
+1. IT trains the classifier and the early forecast on the synthetic data (`/it/ml` → Train; task *classify*, then
+   *forecast*) and activates both. The new classifier run records its holdout predictions, which B3 needs.
+2. `php artisan ml:sensitivity` (about 20 minutes) → ML Results section 18.
+3. `php artisan ml:make-profiles` → print the cards from `/research/profiles`, send the rating sheets to E1–E3,
+   import the returned sheets → Fleiss' κ and model-vs-expert results.
+4. During the pilot: follow `/research/pilot`; create an annotation set at `/research/annotation` once comments
+   arrive, and let the two annotators label them at `/research/annotate`.
+5. After the pilot: `php artisan ml:evaluate-pilot` (or the button on `/research/pilot/validation`).
+6. On a development copy: `php artisan ml:test-report`.
+7. Download the validation bundle from `/research/pilot` and cite its manifest in the Results chapter.
+
+### 22.8 Phase 2 limitations
+
+- With 15 or fewer pilot activities, the external-validation figures are descriptive; the bootstrap CIs show how wide
+  the uncertainty is.
+- The early forecast is exploratory: on synthetic data it is only modestly above its baselines, because program quality
+  does not persist strongly across runs.
+- The expert profiles are synthetic activities; they test whether experts and the model read the same evidence the same
+  way, not real-world performance.
+- Sensitivity analysis tests the pipeline on the generator; it does not replace real data.

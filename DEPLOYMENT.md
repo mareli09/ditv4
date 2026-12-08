@@ -217,7 +217,7 @@ historical data replaces the demonstration data.
    - *Train and compare models* → **Effectiveness classifier** → activate the best model,
    - *Train and compare models* → **Early forecast** → activate it. **Without an active early-forecast model, pilot
      registrations cannot be forecast** (they are recorded as *missed* once the activity starts).
-   - Sensitivity analysis (ML Results, section 18), over SSH, after the synthetic classifier run (10–30 minutes):
+   - Sensitivity analysis (ML Results, section 18), over SSH, after the synthetic classifier run (15–30 minutes):
      `cd /var/www/4ceso && sudo -u www-data php artisan ml:sensitivity`. Rerun it after each new synthetic training run.
    - The test-run record for the manuscript (`php artisan ml:test-report`) runs on a **development copy** only: the
      server is installed without PHPUnit, and the command refuses to run in production.
@@ -231,7 +231,47 @@ historical data replaces the demonstration data.
 
 When the pilot closes: set `ML_PILOT_BLIND=false`, `php artisan config:cache`.
 
+### 9.1 Validation features (Phase 2 Part B)
+
+Run these as `www-data` from `/var/www/4ceso` (`sudo -u www-data php artisan …`):
+
+| When | Command / page | Result |
+|---|---|---|
+| After a synthetic classifier run (it must be trained with the Phase 2 code, which records holdout predictions) | `ml:make-profiles` | 45 expert profiles on `/research/profiles` (cards, rating sheets E1–E3, import, Fleiss' κ) |
+| After a synthetic classifier run | `ml:sensitivity` | Section 18 of ML Results (about 20 minutes for 5 seeds × 6 conditions) |
+| When pilot comments exist | `/research/annotation` | Sentiment annotation set; the two annotators label at `/research/annotate` |
+| After pilot activities are rated | `ml:evaluate-pilot` or `/research/pilot/validation` | External validation with bootstrap CIs |
+| For the manuscript | `/research/pilot` → Download validation bundle | Dated ZIP + SHA-256 manifest |
+
+The bundle includes `test-report.json` only if it exists in `storage/app/ml`: run `php artisan ml:test-report` on the
+development copy and upload the file (`scp storage/app/ml/test-report.json root@<server>:/var/www/4ceso/storage/app/ml/`,
+then `chown www-data:www-data` it).
+
 ## 10. Releases and rollback
+
+### 10.1 Updating from git (branch `4ceso`)
+
+The server is a git checkout of the `4ceso` branch of the project repository. Take an hPanel snapshot first, then:
+
+```bash
+cd /var/www/4ceso
+sudo -u www-data php artisan down
+sudo /usr/local/bin/4ceso-backup                     # database + storage, encrypted
+git pull origin 4ceso
+composer install --no-dev --optimize-autoloader
+npm ci && npm run build
+ml/.venv/bin/pip install -r ml/requirements.txt
+sudo -u www-data php artisan migrate --force
+sudo -u www-data php artisan config:cache && sudo -u www-data php artisan route:cache && sudo -u www-data php artisan view:cache
+chown -R www-data:www-data storage bootstrap/cache
+sudo systemctl restart 4ceso-queue
+sudo -u www-data php artisan up
+```
+
+Rollback: `git checkout <previous commit>`, the same build steps, and — only if a migration must be undone —
+restore the database backup taken above.
+
+### 10.2 Zip releases
 
 Releases are uploaded as a zip (DEPLOYMENT_HOSTINGER_KVM2.md §14). Before each release keep the previous code so
 that rolling back does not depend on the upload:
