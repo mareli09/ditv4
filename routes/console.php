@@ -221,6 +221,23 @@ Artisan::command('ml:sensitivity {--seeds=42-46 : Seeds, e.g. 42-46 or 42,43} {-
         return 0;
     })->purpose('Null-signal and label-noise sensitivity analysis on synthetic data (CLAUDE.md §23 B4)');
 
+Artisan::command('ml:make-profiles {--force : Replace profiles that already have expert ratings (deletes those ratings)}',
+    function (\App\Services\ExpertValidationService $service) {
+        // CLAUDE.md §23 B3: 45 holdout profiles (15 per simulated class, seed 42) for expert labeling
+        try {
+            $r = $service->make((bool) $this->option('force'));
+        } catch (\Throwable $e) {
+            $this->error($e->getMessage());
+            return 1;
+        }
+        $this->info("Created {$r['profiles']} profiles from the holdout set of run {$r['run_id']} ({$r['algorithm']}).");
+        foreach ($r['shortfall'] as $class => $n) {
+            $this->warn("Only {$n} holdout activities of class {$class} (target {$r['per_class']}).");
+        }
+        $this->line('Print the cards and rating sheets on /research/profiles.');
+        return 0;
+    })->purpose('Build the 45 expert-validation profiles from the synthetic holdout set (CLAUDE.md §23 B3)');
+
 Artisan::command('ml:test-report', function (\App\Services\TestReportService $reports) {
     // CLAUDE.md §23 B6: the manuscript reports these pass/fail counts, not test counts alone.
     $this->info('Running PHPUnit and pytest (several minutes)...');

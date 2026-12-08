@@ -405,6 +405,17 @@ Route::middleware(['auth', 'role:Researcher,IT,CESO'])->group(function () {
 });
 
 // ------------------------------------------------------------------
+// Validation and analysis (§23 Part B): Researcher + host IT
+Route::middleware(['auth', 'host', 'role:Researcher,IT'])->prefix('research')->name('research.')->group(function () {
+    Route::get('/profiles', [\App\Http\Controllers\Research\ExpertProfileController::class, 'index'])->name('profiles');
+    Route::post('/profiles', [\App\Http\Controllers\Research\ExpertProfileController::class, 'make'])->name('profiles.make');
+    Route::get('/profiles/cards', [\App\Http\Controllers\Research\ExpertProfileController::class, 'cards'])->name('profiles.cards');
+    Route::get('/profiles/sheet', [\App\Http\Controllers\Research\ExpertProfileController::class, 'sheet'])->name('profiles.sheet');
+    Route::post('/profiles/import', [\App\Http\Controllers\Research\ExpertProfileController::class, 'import'])->name('profiles.import');
+    Route::get('/profiles/report', [\App\Http\Controllers\Research\ExpertProfileController::class, 'report'])->name('profiles.report');
+});
+
+// ------------------------------------------------------------------
 // ML results: host users only (partner-institution users never see ML pages, §23.1); Researcher views
 Route::middleware(['auth', 'host', 'role:CESO,IT,Researcher'])->group(function () {
     Route::get('/ceso/ml', [\App\Http\Controllers\CESO\MlDashboardController::class, 'index'])

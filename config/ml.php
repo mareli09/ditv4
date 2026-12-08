@@ -18,8 +18,12 @@ return [
 
     'timeout' => (int) env('ML_TIMEOUT', 900),
 
-    // §23 B4 sensitivity analysis (5 seeds x 4 conditions): runs from the command line, not the queue
+    // §23 B4 sensitivity analysis (5 seeds x 6 conditions): runs from the command line, not the queue
     'sensitivity_timeout' => (int) env('ML_SENSITIVITY_TIMEOUT', 3600),
+
+    // §23 B3 expert validation: holdout profiles per simulated class, and the expert codes on the rating sheets
+    'profiles_per_class' => 15,
+    'expert_codes' => ['E1', 'E2', 'E3'],
 
     'institution_code' => env('ML_INSTITUTION_CODE', 'SCH-A'),
 

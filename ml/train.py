@@ -467,6 +467,18 @@ def run(args):
     reasons = selection_reasons(models, stats, chosen, rule, top, runner, p_pair, len(splits), importance)
     others = why_lower(models, stats, chosen, ranking)
 
+    # Out-of-sample predictions of the selected model (fitted on the 80% only) for every holdout activity:
+    # used by the expert-validation profiles (§23 B3), which are drawn from the holdout set.
+    ho_codes = labeled["activity_code"].iloc[idx_ho].tolist()
+    ho_pred = best_gs.predict(X_ho)
+    ho_proba = best_gs.predict_proba(X_ho) if hasattr(best_gs, "predict_proba") else None
+    proba_classes = list(best_gs.classes_)
+    holdout_predictions = [{
+        "activity_code": str(code), "actual": str(actual), "predicted": str(pred),
+        "probabilities": ({c: round(float(ho_proba[i][proba_classes.index(c)]), 4) for c in CLASSES if c in proba_classes}
+                          if ho_proba is not None else None),
+    } for i, (code, actual, pred) in enumerate(zip(ho_codes, y_ho, ho_pred))]
+
     # 11. Deployment artifact: refit the best pipeline on 100% of labeled data
     os.makedirs(args.out, exist_ok=True)
     deploy_topics = TopicModel(k=k, seed=seed).fit(scored.loc[scored["activity_code"].isin(set(labeled["activity_code"])), "comment"].tolist())
@@ -514,6 +526,7 @@ def run(args):
         "learning_curve": curve,
         "learning_curve_reading": reading,
         "importance": importance,
+        "holdout_predictions": {"algorithm": chosen, "items": holdout_predictions},
         "topics": topic_model.top_terms(),
         "warnings": warnings_out,
         "elapsed_seconds": round(time.time() - t_start, 1),

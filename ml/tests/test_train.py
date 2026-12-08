@@ -50,6 +50,24 @@ def test_results_schema(trained):
     assert os.path.exists(os.path.join(out, "model.joblib")) and os.path.exists(os.path.join(out, "meta.json"))
 
 
+def test_holdout_predictions_match_the_best_models_confusion_matrix(trained, synthetic):
+    results, _, _ = trained
+    hp = results["holdout_predictions"]
+    assert hp["algorithm"] == results["selection"]["best"]
+    items = hp["items"]
+    assert len(items) == results["data"]["n_holdout"]
+    acts = synthetic[0].iloc[:240].set_index("activity_code")
+    for it in items:
+        assert acts.loc[it["activity_code"], "effectiveness_class"] == it["actual"]   # holdout rows, true labels
+        assert abs(sum(it["probabilities"].values()) - 1) < 0.01
+    classes = ["HIGH", "MODERATE", "LOW"]
+    cm = np.zeros((3, 3), dtype=int)
+    for it in items:
+        cm[classes.index(it["actual"]), classes.index(it["predicted"])] += 1
+    best = next(m for m in results["models"] if m["algorithm"] == hp["algorithm"])
+    assert cm.tolist() == best["holdout"]["confusion_matrix"]
+
+
 def test_reasons_are_computed_from_numbers(trained):
     results, _, _ = trained
     best = next(m for m in results["models"] if m["algorithm"] == results["selection"]["best"])
