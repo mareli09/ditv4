@@ -413,6 +413,21 @@ Route::middleware(['auth', 'host', 'role:Researcher,IT'])->prefix('research')->n
     Route::get('/profiles/sheet', [\App\Http\Controllers\Research\ExpertProfileController::class, 'sheet'])->name('profiles.sheet');
     Route::post('/profiles/import', [\App\Http\Controllers\Research\ExpertProfileController::class, 'import'])->name('profiles.import');
     Route::get('/profiles/report', [\App\Http\Controllers\Research\ExpertProfileController::class, 'report'])->name('profiles.report');
+
+    // B2 sentiment annotation: sets, consensus and report
+    Route::get('/annotation', [\App\Http\Controllers\Research\AnnotationController::class, 'index'])->name('annotation');
+    Route::post('/annotation', [\App\Http\Controllers\Research\AnnotationController::class, 'store'])->name('annotation.store');
+    Route::post('/annotation/{set}/close', [\App\Http\Controllers\Research\AnnotationController::class, 'close'])->name('annotation.close');
+    Route::get('/annotation/{set}/consensus', [\App\Http\Controllers\Research\AnnotationController::class, 'consensus'])->name('annotation.consensus');
+    Route::post('/annotation/{set}/items/{item}/consensus', [\App\Http\Controllers\Research\AnnotationController::class, 'storeConsensus'])->name('annotation.consensus.store');
+    Route::get('/annotation/{set}/download', [\App\Http\Controllers\Research\AnnotationController::class, 'download'])->name('annotation.download');
+});
+
+// B2 annotators: the two host CESO/Researcher accounts assigned to a set (checked in the controller)
+Route::middleware(['auth', 'host', 'role:CESO,Researcher'])->prefix('research')->name('research.')->group(function () {
+    Route::get('/annotate', [\App\Http\Controllers\Research\AnnotationController::class, 'assigned'])->name('annotation.assigned');
+    Route::get('/annotation/{set}/label', [\App\Http\Controllers\Research\AnnotationController::class, 'label'])->name('annotation.label');
+    Route::post('/annotation/{set}/label/{item}', [\App\Http\Controllers\Research\AnnotationController::class, 'storeLabel'])->name('annotation.label.store');
 });
 
 // ------------------------------------------------------------------

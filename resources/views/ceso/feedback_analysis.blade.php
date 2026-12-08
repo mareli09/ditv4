@@ -17,6 +17,12 @@
             On the synthetic data the lexicon labels agree with the generator's intended polarity <strong>{{ $generatorAgreement['pct'] }}%</strong> of the time ({{ number_format($generatorAgreement['n']) }} comments).
         @endif
         With real data, hand-label a sample of about 200 comments below and report the lexicon accuracy.
+        For the pilot, the two-annotator study (Cohen's κ, lexicon accuracy on real comments) is on
+        @if(\Illuminate\Support\Facades\Gate::allows('research.view'))
+            <a href="{{ route('research.annotation') }}">Sentiment annotation</a>.
+        @else
+            the researcher's Sentiment annotation page.
+        @endif
     </div>
 
     @if($totalAnalysed === 0)

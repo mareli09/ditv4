@@ -256,6 +256,8 @@
                 $navUser = auth()->user();
                 $isPartnerNav = $navUser->isPartner();          // partner coordinator / rater: own institution only
                 $isResearcherNav = $navUser->role === 'Researcher';
+                $isAnnotatorNav = !$isPartnerNav && \App\Models\SentimentAnnotationSet::where('annotator_1_id', $navUser->id)
+                    ->orWhere('annotator_2_id', $navUser->id)->exists();
             @endphp
             @if(!$isResearcherNav)
             <a href="{{ route('ceso.dashboard') }}" class="{{ request()->routeIs('ceso.dashboard') ? 'active' : '' }}">
@@ -265,6 +267,19 @@
             @if($isResearcherNav || $isPartnerNav)
             <a href="{{ route('research.pilot') }}" class="{{ request()->routeIs('research.pilot') ? 'active' : '' }}">
                 <i class="fas fa-route"></i> Pilot Tracker
+            </a>
+            @endif
+            @if($isResearcherNav && !$isPartnerNav)
+            <a href="{{ route('research.annotation') }}" class="{{ request()->routeIs('research.annotation', 'research.annotation.consensus') ? 'active' : '' }}">
+                <i class="fas fa-highlighter"></i> Sentiment Annotation
+            </a>
+            <a href="{{ route('research.profiles') }}" class="{{ request()->routeIs('research.profiles*') ? 'active' : '' }}">
+                <i class="fas fa-user-check"></i> Expert Profiles
+            </a>
+            @endif
+            @if($isAnnotatorNav)
+            <a href="{{ route('research.annotation.assigned') }}" class="{{ request()->routeIs('research.annotation.assigned', 'research.annotation.label') ? 'active' : '' }}">
+                <i class="fas fa-pen-to-square"></i> Annotate Comments
             </a>
             @endif
             <a href="{{ route('ceso.activities.index') }}"

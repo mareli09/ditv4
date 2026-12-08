@@ -263,6 +263,18 @@ body {
             <i class="fas fa-route"></i> Pilot Tracker
         </a>
 
+        @if(!auth()->user()->isPartner())
+        <a href="{{ route('research.annotation') }}"
+           class="{{ request()->routeIs('research.annotation*') ? 'active' : '' }}">
+            <i class="fas fa-highlighter"></i> Sentiment Annotation
+        </a>
+
+        <a href="{{ route('research.profiles') }}"
+           class="{{ request()->routeIs('research.profiles*') ? 'active' : '' }}">
+            <i class="fas fa-user-check"></i> Expert Profiles
+        </a>
+        @endif
+
         <a href="{{ route('ceso.ml.index') }}"
            class="{{ request()->routeIs('ceso.ml.index') ? 'active' : '' }}">
             <i class="fas fa-chart-column"></i> ML Results
