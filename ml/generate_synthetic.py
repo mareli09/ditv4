@@ -26,6 +26,10 @@ Sensitivity options (CLAUDE.md §23 B4). The DEFAULTS reproduce the shipped seed
   --label-noise <m>         multiplies the simulated raters' noise (default 1.0). Labels and rater agreement get
                             noisier as m grows. Because previous_class is the previous run's final label (and it
                             nudges the next run's quality), later activities of a program also change.
+  --label-flip <p>          FINAL-LABEL noise (default 0): each final label is replaced, with probability p, by one of
+                            the two other classes, drawn from a separate random stream. Only effectiveness_class
+                            changes; features, comments, rater columns and previous_class stay identical to the
+                            output without flips for the same seed.
 """
 import argparse, csv, os, random
 import numpy as np
@@ -83,14 +87,18 @@ def to_class(s):
     return "HIGH" if s >= 0.22 else ("MODERATE" if s >= -0.62 else "LOW")
 
 NULL_STREAM_OFFSET = 7919   # separate random stream for the null-signal comments
+FLIP_STREAM_OFFSET = 104729  # separate random stream for final-label flips
 
 
-def generate(n=520, seed=42, comment_signal="on", label_noise=1.0):
+def generate(n=520, seed=42, comment_signal="on", label_noise=1.0, label_flip=0.0):
     """Returns (activities, comments) as lists of dicts. Defaults = the shipped demonstration data."""
     if comment_signal not in ("on", "off"):
         raise ValueError("comment_signal must be 'on' or 'off'")
     if not label_noise > 0:
         raise ValueError("label_noise must be > 0")
+    if not 0 <= label_flip < 1:
+        raise ValueError("label_flip must be in [0, 1)")
+    flip_rng = random.Random(seed + FLIP_STREAM_OFFSET)
     a = argparse.Namespace(n=n, seed=seed)
     rng = random.Random(a.seed); nrng = np.random.default_rng(a.seed)
     # null-signal control: comments come from their own streams, so the activity stream is unchanged
@@ -131,6 +139,9 @@ def generate(n=520, seed=42, comment_signal="on", label_noise=1.0):
             mean_rating=mean_rating, mean_satisfaction=mean_sat, is_repeat=int(prev is not None),
             previous_class=prev or "", objectives_achieved=objectives, label_rater_1=r1, label_rater_2=r2,
             effectiveness_class=final, is_synthetic=1))
+        if label_flip > 0 and flip_rng.random() < label_flip:
+            # only the exported final label is flipped; program history (previous_class, quality) is unchanged
+            activities[-1]["effectiveness_class"] = flip_rng.choice([c for c in ("HIGH", "MODERATE", "LOW") if c != final])
         program_runs[key] = final
         null_q = null_nrng.normal(0, 0.8) if comment_signal == "off" else None
         for _ in range(max(2, round(n_resp * rng.uniform(0.3, 0.7)))):
@@ -158,8 +169,9 @@ def main():
     ap.add_argument("--out", default="ml/data")
     ap.add_argument("--comment-signal", choices=["on", "off"], default="on")
     ap.add_argument("--label-noise", type=float, default=1.0)
+    ap.add_argument("--label-flip", type=float, default=0.0)
     a = ap.parse_args()
-    activities, comments = generate(a.n, a.seed, a.comment_signal, a.label_noise)
+    activities, comments = generate(a.n, a.seed, a.comment_signal, a.label_noise, a.label_flip)
     write_csv(a.out, activities, comments)
     from collections import Counter
     print("activities", len(activities), "comments", len(comments), Counter(r["effectiveness_class"] for r in activities))

@@ -79,7 +79,28 @@ def test_label_noise_lowers_rater_agreement(tmp_path):
     assert agreement[0] > agreement[1] > agreement[2]
 
 
-@pytest.mark.parametrize("kwargs", [{"comment_signal": "maybe"}, {"label_noise": 0}, {"label_noise": -1.0}])
+def test_label_flip_changes_only_the_final_label(tmp_path):
+    a0, c0, d0 = frames(tmp_path, "flip0", n=520, seed=42)
+    a2, c2, d2 = frames(tmp_path, "flip2", n=520, seed=42, label_flip=0.2)
+    changed = (a0["effectiveness_class"] != a2["effectiveness_class"]).mean()
+    assert 0.15 < changed < 0.25
+    assert a0.drop(columns="effectiveness_class").equals(a2.drop(columns="effectiveness_class"))
+    assert sha256(d0 / "synthetic_comments.csv") == sha256(d2 / "synthetic_comments.csv")
+
+
+def test_final_label_noise_reading():
+    import sensitivity
+
+    base = {"structured_only": [0.65, 0.02], "nlp_only": [0.63, 0.04], "combined": [0.69, 0.03]}
+    summary = {"standard": {"random_forest": base},
+               "label_flip_0.1": {"random_forest": dict(base, combined=[0.62, 0.02])},
+               "label_flip_0.2": {"random_forest": dict(base, combined=[0.55, 0.03])}}
+    text = " ".join(sensitivity.readings(summary, {}, "random_forest", {"random_forest": "Random Forest"}))
+    assert "0% flipped 0.69, 10% flipped 0.62, 20% flipped 0.55" in text and "falls steadily (total change -0.14)" in text
+
+
+@pytest.mark.parametrize("kwargs", [{"comment_signal": "maybe"}, {"label_noise": 0}, {"label_noise": -1.0},
+                                    {"label_flip": 1.0}, {"label_flip": -0.1}])
 def test_invalid_options_are_refused(kwargs):
     with pytest.raises(ValueError):
         generate(n=10, seed=1, **kwargs)

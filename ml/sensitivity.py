@@ -16,7 +16,10 @@ Conditions
   null_signal       comment polarity unrelated to activity quality (--comment-signal off): NLP-only should fall
                     to about chance, and combined should be about structured-only
   label_noise_1.5   simulated rater noise x1.5
-  label_noise_2.0   simulated rater noise x2.0: all scores should fall
+  label_noise_2.0   simulated rater noise x2.0 (the generator settles rater disagreements by a noise-free
+                    consensus, so this mainly lowers rater agreement)
+  label_flip_0.1    10% of the FINAL labels flipped to another class (noisier ground truth): scores should fall
+  label_flip_0.2    20% of the final labels flipped
 
 Writes DIR/sensitivity.json: mean +- SD over seeds per condition, per-seed values, a chance reference
 (stratified-random DummyClassifier) and computed one-sentence readings. Exit code 0 on success.
@@ -54,6 +57,8 @@ CONDITIONS = {
     "null_signal": {"comment_signal": "off", "label_noise": 1.0, "label": "Null signal (comments unrelated to quality)"},
     "label_noise_1.5": {"comment_signal": "on", "label_noise": 1.5, "label": "Label noise ×1.5"},
     "label_noise_2.0": {"comment_signal": "on", "label_noise": 2.0, "label": "Label noise ×2.0"},
+    "label_flip_0.1": {"comment_signal": "on", "label_noise": 1.0, "label_flip": 0.1, "label": "Final labels flipped 10%"},
+    "label_flip_0.2": {"comment_signal": "on", "label_noise": 1.0, "label_flip": 0.2, "label": "Final labels flipped 20%"},
 }
 ALGORITHMS = ["random_forest", "svm"]
 FEATURE_SETS = ["structured_only", "nlp_only", "combined"]
@@ -110,7 +115,7 @@ def load_params(path):
 def generate_frames(n, seed, condition, workdir):
     """Generate one dataset and read it back exactly like train.py reads an export."""
     cfg = CONDITIONS[condition]
-    activities, comments = generate(n, seed, cfg["comment_signal"], cfg["label_noise"])
+    activities, comments = generate(n, seed, cfg["comment_signal"], cfg["label_noise"], cfg.get("label_flip", 0.0))
     out = os.path.join(workdir, f"{condition}_{seed}")
     write_csv(out, activities, comments)
     acts = pd.read_csv(os.path.join(out, "synthetic_activities.csv"), keep_default_na=True, na_values=[""])
@@ -207,6 +212,14 @@ def readings(summary, chance, ref, names, diagnostics=None):
         out.append(f"Rater noise ({names[ref]}): combined macro-F1 " +
                    ", ".join(f"{labels[c]} {v:.2f}" for c, v in zip(noise, vals)) + kappa_text +
                    f" — macro-F1 {trend} (total change {-drop:+.2f}) while the simulated raters disagree more.")
+    flips = [c for c in ("standard", "label_flip_0.1", "label_flip_0.2") if ref in summary.get(c, {})]
+    if len(flips) >= 2:
+        vals = [summary[c][ref]["combined"][0] for c in flips]
+        trend = ("falls steadily" if all(b < a for a, b in zip(vals, vals[1:])) else "does not fall steadily")
+        labels = {"standard": "0%", "label_flip_0.1": "10%", "label_flip_0.2": "20%"}
+        out.append(f"Final-label noise ({names[ref]}): combined macro-F1 with " +
+                   ", ".join(f"{labels[c]} flipped {v:.2f}" for c, v in zip(flips, vals)) +
+                   f" — it {trend} (total change {vals[-1] - vals[0]:+.2f}) as the ground truth gets noisier.")
     return out
 
 
