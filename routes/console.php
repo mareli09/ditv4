@@ -190,7 +190,7 @@ Artisan::command('ml:sensitivity {--seeds=42-46 : Seeds, e.g. 42-46 or 42,43} {-
     function (\App\Services\SensitivityService $sensitivity) {
         // CLAUDE.md §23 B4: null-signal and label-noise controls on the synthetic generator
         $main = $sensitivity->parameterRun();
-        $this->info('Sensitivity analysis: seeds ' . $this->option('seeds') . ' × 4 conditions × RF and SVM (10–30 minutes)...');
+        $this->info('Sensitivity analysis: seeds ' . $this->option('seeds') . ' × 6 conditions × RF and SVM (15–30 minutes)...');
         $this->line($main ? 'Hyperparameters from synthetic classifier run ' . $main->id . '.'
             : 'No synthetic classifier run yet: default hyperparameters are used (run ml:train --synthetic first for reported results).');
         try {
@@ -294,3 +294,29 @@ Artisan::command('access:recover {--link : Email a one-time link to RECOVERY_EMA
         $this->line("  Password: {$password}");
         return 0;
     })->purpose('Restore an IT recovery account when nobody can log in');
+
+Artisan::command('ml:evaluate-pilot', function (\App\Services\PilotValidationService $validation) {
+    // CLAUDE.md §23 B1: external validation on completed, two-rater-labeled pilot activities (never training data)
+    try {
+        $r = $validation->run();
+    } catch (\Throwable $e) {
+        $this->error($e->getMessage());
+        return 1;
+    }
+    $this->info("Evaluated {$r['counts']['n']} pilot activities" . ($r['newly_predicted'] ? " ({$r['newly_predicted']} newly classified)" : '') . '.');
+    $fmt = fn ($m, $k) => $m[$k] === null ? '—' : number_format($m[$k], 2) . (isset($m['ci95'][$k]) ? ' [' . implode(', ', array_map(fn ($v) => number_format($v, 2), $m['ci95'][$k])) . ']' : '');
+    $rows = [];
+    foreach (['classifier' => 'Classifier', 'forecast' => 'Early forecast'] as $key => $name) {
+        if ($m = $r[$key]) {
+            $rows[] = [$name, $m['n'], $fmt($m, 'accuracy'), $fmt($m, 'f1_macro'), $m['baseline']['class'] . ' ' . number_format($m['baseline']['f1_macro'], 2)];
+        }
+    }
+    $this->table(['vs consensus', 'n', 'Agreement [95% CI]', 'Macro-F1 [95% CI]', 'Majority baseline F1'], $rows);
+    $ra = $r['rater_agreement']['overall'];
+    $this->line("Rater Cohen's κ: " . ($ra['kappa'] === null ? '—' : number_format($ra['kappa'], 2)) . " ({$ra['band']}, n = {$ra['n']}).");
+    foreach ($r['warnings'] as $w) {
+        $this->warn($w);
+    }
+    $this->line('Saved: ' . $validation->latestPath());
+    return 0;
+})->purpose('External validation of the classifier and early forecast on the pilot (CLAUDE.md §23 B1)');

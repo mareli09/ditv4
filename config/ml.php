@@ -56,6 +56,9 @@ return [
 
     'annotation_sample' => (int) env('ML_ANNOTATION_SAMPLE', 300),
 
+    // External validation (§23 B1): bootstrap resamples for the 95% CIs (seed 42)
+    'pilot_bootstrap' => (int) env('ML_PILOT_BOOTSTRAP', 2000),
+
     // Pilot protocol deadlines (days after the activity ends)
     'attendance_due_days' => (int) env('ML_ATTENDANCE_DUE_DAYS', 3),
 

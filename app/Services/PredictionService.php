@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\AuditLog;
 use App\Models\MlModel;
 use App\Models\MlPrediction;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
@@ -25,6 +26,19 @@ class PredictionService
         if (!$model) {
             throw new RuntimeException('No active model — ask IT to train and activate one.');
         }
+        $activities = $this->exporter->predictionActivities($includeLabeled);
+        $count = $this->predictActivities($activities, $model);
+        AuditLog::record('ml.predict', $model, ['predicted' => $count, 'include_labeled' => $includeLabeled]);
+
+        return ['predicted' => $count, 'model' => $model->algorithm];
+    }
+
+    /**
+     * Classify the given activities with $model and store one ml_predictions row each. Returns the number stored.
+     * The export uses research-eligible feedback only (rule 9), as for every other export.
+     */
+    public function predictActivities(Collection $activities, MlModel $model): int
+    {
         $modelDir = storage_path('app/' . $model->artifact_path);
         if (!$this->ml->isInsideModelsRoot($modelDir)) {
             throw new RuntimeException('Model artifacts may only be loaded from storage/app/ml/models.');
@@ -34,9 +48,8 @@ class PredictionService
             throw new RuntimeException('Model artifact integrity check failed (SHA-256 mismatch); prediction refused.');
         }
 
-        $activities = $this->exporter->predictionActivities($includeLabeled);
         if ($activities->isEmpty()) {
-            return ['predicted' => 0, 'model' => $model->algorithm];
+            return 0;
         }
 
         $dir = $this->ml->storageRoot('predictions/' . Str::uuid());
@@ -55,7 +68,7 @@ class PredictionService
         $payload = json_decode((string) File::get($out), true);
         File::deleteDirectory($dir);
 
-        $count = DB::transaction(function () use ($payload, $model) {
+        return DB::transaction(function () use ($payload, $model) {
             $n = 0;
             foreach ($payload['predictions'] ?? [] as $p) {
                 $activityId = MlExportService::activityIdFromCode($p['activity_code']);
@@ -74,8 +87,5 @@ class PredictionService
 
             return $n;
         });
-        AuditLog::record('ml.predict', $model, ['predicted' => $count, 'include_labeled' => $includeLabeled]);
-
-        return ['predicted' => $count, 'model' => $model->algorithm];
     }
 }

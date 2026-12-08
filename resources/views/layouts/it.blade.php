@@ -264,6 +264,11 @@ body {
         </a>
 
         @if(!auth()->user()->isPartner())
+        <a href="{{ route('research.pilot.validation') }}"
+           class="{{ request()->routeIs('research.pilot.validation*') ? 'active' : '' }}">
+            <i class="fas fa-clipboard-check"></i> External Validation
+        </a>
+
         <a href="{{ route('research.annotation') }}"
            class="{{ request()->routeIs('research.annotation*') ? 'active' : '' }}">
             <i class="fas fa-highlighter"></i> Sentiment Annotation
