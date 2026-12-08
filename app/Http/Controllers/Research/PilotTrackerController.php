@@ -30,4 +30,17 @@ class PilotTrackerController extends Controller
             'layout' => $user->role === 'IT' ? 'layouts.it' : 'layouts.ceso',
         ]);
     }
+
+    /** B5: dated ZIP of every validation result with a SHA-256 manifest (Researcher and host IT only). */
+    public function bundle(\App\Services\ValidationBundleService $bundles)
+    {
+        \Illuminate\Support\Facades\Gate::authorize('research.view');
+        try {
+            $b = $bundles->build();
+        } catch (\Throwable $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        return response()->download($b['path'], $b['name'], ['Content-Type' => 'application/zip'])->deleteFileAfterSend();
+    }
 }

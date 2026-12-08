@@ -414,6 +414,9 @@ Route::middleware(['auth', 'host', 'role:Researcher,IT'])->prefix('research')->n
     Route::post('/profiles/import', [\App\Http\Controllers\Research\ExpertProfileController::class, 'import'])->name('profiles.import');
     Route::get('/profiles/report', [\App\Http\Controllers\Research\ExpertProfileController::class, 'report'])->name('profiles.report');
 
+    // B5 validation export bundle (ZIP + SHA-256 manifest)
+    Route::post('/pilot/bundle', [\App\Http\Controllers\Research\PilotTrackerController::class, 'bundle'])->name('pilot.bundle');
+
     // B1 external validation on the pilot
     Route::get('/pilot/validation', [\App\Http\Controllers\Research\PilotValidationController::class, 'index'])->name('pilot.validation');
     Route::post('/pilot/validation', [\App\Http\Controllers\Research\PilotValidationController::class, 'run'])->name('pilot.validation.run');

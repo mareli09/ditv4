@@ -9,6 +9,22 @@
         {{ $full ? 'Progress of the three-institution pilot (codes only).' : 'Progress of your institution in the pilot.' }}
         Pilot records are validation data only and are never used for training.
     </p>
+    @if(session('error'))<div class="alert alert-danger">{{ session('error') }}</div>@endif
+
+    @if($full)
+    <div class="card shadow-sm mb-4" id="validation-bundle">
+        <div class="card-body small d-flex flex-wrap gap-2 align-items-center justify-content-between">
+            <div><strong>Validation exports for the manuscript.</strong> One dated ZIP with the classifier and forecast results,
+                sensitivity analysis, external validation, annotation and expert reports and the test-run record, plus a
+                manifest of SHA-256 hashes.
+                <a href="{{ route('research.pilot.validation') }}">External validation report</a></div>
+            <form method="POST" action="{{ route('research.pilot.bundle') }}">
+                @csrf
+                <button class="btn btn-primary btn-sm"><i class="fas fa-file-zipper me-1"></i>Download validation bundle</button>
+            </form>
+        </div>
+    </div>
+    @endif
 
     <div class="card shadow-sm mb-4" id="pilot-progress">
         <div class="card-body">
